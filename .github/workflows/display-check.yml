@@ -1,0 +1,41 @@
+name: Display check
+
+# The tests in ci.yml never change a display, so a developer can run them on their
+# own Mac. This workflow changes the display of a virtual machine. It checks the
+# parts that only macOS decides: a trial must end with the app, and a kept
+# arrangement must stay.
+
+on:
+  pull_request:
+    paths:
+      - crates/narabe_core/src/display.rs
+      - crates/narabe_core/src/layout.rs
+      - crates/narabe_macos/**
+      - .github/workflows/display-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: display-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Change the display of a virtual machine
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Read the displays
+        run: cargo run --locked --package narabe_macos --example list_displays
+      - name: Change the size, keep it, and restore it
+        run: cargo run --locked --package narabe_macos --example check_arrangement -- --change-the-displays

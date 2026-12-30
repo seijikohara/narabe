@@ -1,0 +1,573 @@
+//! The window with the settings.
+
+use std::{collections::BTreeMap, rc::Rc};
+
+use gpui::{
+    App, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render, Role, SharedString, Size,
+    Subscription, Window, div, prelude::*, px, size,
+};
+use narabe_core::Desk;
+use narabe_macos::{LoginItemStatus, Shortcut};
+
+use crate::{
+    actions::{CloseWindow, OpenWebsite},
+    assets::Icon,
+    desktop::Desktop,
+    login_item::{self, LoginItem, MainApp},
+    menu_bar,
+    settings::{Command, Settings, ShortcutTarget, change, system_use},
+    theme::{ActiveTheme as _, Theme, follow_appearance},
+    ui::{
+        components::{
+            BUILD, Button, CONTROL_HEIGHT, DISABLED_OPACITY, VERSION, control, divider, note,
+            section_title, switch, tabs, tooltip, window_root,
+        },
+        confirmation::ANSWER_FIRST,
+        text_input::TextInput,
+    },
+    windows,
+};
+
+pub const SIZE: Size<Pixels> = size(px(560.), px(480.));
+const PADDING: Pixels = px(24.);
+/// The width of the field for a shortcut.
+const SHORTCUT_WIDTH: Pixels = px(132.);
+const NAME_WIDTH: Pixels = px(240.);
+/// The name of the setting that starts the app at login.
+pub(super) const LOGIN_ITEM_NAME: &str = "Start at login";
+
+/// A part of the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    General,
+    Shortcuts,
+    Desks,
+}
+
+impl Tab {
+    const ALL: [Self; 3] = [Self::General, Self::Shortcuts, Self::Desks];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Shortcuts => "Shortcuts",
+            Self::Desks => "Desks",
+        }
+    }
+}
+
+/// The view of the settings.
+pub struct Preferences {
+    focus: FocusHandle,
+    tab: Tab,
+    /// The command or the desk that waits for a new shortcut.
+    recording: Option<ShortcutTarget>,
+    /// The command or the desk that got a shortcut of another one, and the
+    /// explanation.
+    replacement: Option<(ShortcutTarget, SharedString)>,
+    /// The fields with the names of the desks.
+    names: BTreeMap<u32, Entity<TextInput>>,
+    /// The desk that the user deletes after another click.
+    deleting: Option<u32>,
+    pub(super) login_item: Rc<dyn LoginItem>,
+    /// The status of the login item when the window last read it.
+    pub(super) login_status: LoginItemStatus,
+    /// The reason why the last change of the login item failed.
+    pub(super) login_error: Option<SharedString>,
+    _subscriptions: [Subscription; 5],
+}
+
+/// Shows the window with the settings.
+pub fn show(cx: &mut App) {
+    crate::ui::panel::close(cx);
+    windows::show_single("Narabe Settings", SIZE, cx, Preferences::new);
+}
+
+impl Preferences {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Self {
+            focus,
+            tab: Tab::General,
+            recording: None,
+            replacement: None,
+            names: BTreeMap::new(),
+            deleting: None,
+            login_status: MainApp.status(),
+            login_item: Rc::new(MainApp),
+            login_error: None,
+            _subscriptions: [
+                follow_appearance(window, cx),
+                cx.observe_global::<Settings>(|_, cx| cx.notify()),
+                cx.observe(&Desktop::shared(cx), |_, _, cx| cx.notify()),
+                cx.observe_window_activation(window, |this, window, cx| {
+                    if window.is_window_active() {
+                        this.update_login_status(cx);
+                    } else {
+                        // The shortcuts must work in the other apps.
+                        this.stop_recording(cx);
+                    }
+                }),
+                // The shortcuts must work again after the window closes.
+                cx.on_release(|this, cx| {
+                    if this.recording.is_some() {
+                        menu_bar::resume_shortcuts(cx);
+                    }
+                }),
+            ],
+        }
+    }
+
+    pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
+        self.tab = tab;
+        self.deleting = None;
+        self.replacement = None;
+        cx.notify();
+    }
+
+    fn record(&mut self, target: ShortcutTarget, window: &mut Window, cx: &mut Context<Self>) {
+        self.recording = Some(target);
+        self.replacement = None;
+        self.focus.focus(window, cx);
+        menu_bar::suspend_shortcuts(cx);
+        cx.notify();
+    }
+
+    fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        if self.recording.take().is_some() {
+            menu_bar::resume_shortcuts(cx);
+            cx.notify();
+        }
+    }
+
+    /// Ends the innermost activity, or closes the window. The keys of the window
+    /// work before the recording gets them.
+    fn on_close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            self.stop_recording(cx);
+        } else if self.deleting.take().is_some() {
+            cx.notify();
+        } else {
+            window.remove_window();
+        }
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.recording.is_none() {
+            return;
+        }
+        cx.stop_propagation();
+        let key = event.keystroke.key.as_str();
+        let has_modifiers = event.keystroke.modifiers.modified();
+        match (key, has_modifiers) {
+            ("backspace" | "delete", false) => self.finish_recording(None, cx),
+            // The user can have pressed only a part of the shortcut.
+            _ => {
+                if let Some(shortcut) = Shortcut::from_current_event() {
+                    self.finish_recording(Some(shortcut), cx);
+                }
+            }
+        }
+    }
+
+    /// Saves the new shortcut, and explains which command loses it.
+    pub(super) fn finish_recording(&mut self, shortcut: Option<Shortcut>, cx: &mut Context<Self>) {
+        let Some(target) = self.recording.take() else {
+            return;
+        };
+        let settings = cx.global::<Settings>();
+        self.replacement = shortcut.and_then(|shortcut| {
+            let other = settings.target(shortcut).filter(|other| *other != target)?;
+            let text = format!(
+                "{} has no shortcut now, because it had {}.",
+                settings.target_name(other),
+                shortcut.label()
+            );
+            Some((target, text.into()))
+        });
+        change(cx, |settings| settings.set_shortcut(target, shortcut));
+        menu_bar::resume_shortcuts(cx);
+        cx.notify();
+    }
+
+    /// Reads the status of the login item again. The user can change it in the
+    /// System Settings.
+    pub(super) fn update_login_status(&mut self, cx: &mut Context<Self>) {
+        self.login_status = self.login_item.status();
+        cx.notify();
+    }
+
+    fn change_login_item(&mut self, is_enabled: bool, cx: &mut Context<Self>) {
+        self.login_error = login_item::change(&*self.login_item, is_enabled)
+            .err()
+            .map(|error| error.to_string().into());
+        self.update_login_status(cx);
+    }
+
+    /// Creates the fields for new desks, and removes the ones of deleted desks.
+    fn update_names(&mut self, desks: &[Desk], window: &mut Window, cx: &mut Context<Self>) {
+        self.names
+            .retain(|id, _| desks.iter().any(|desk| desk.id == *id));
+        for desk in desks {
+            if self.names.contains_key(&desk.id) {
+                continue;
+            }
+            let id = desk.id;
+            let input = cx.new(|cx| {
+                let mut input = TextInput::new("Name of the desk", "Name", cx);
+                input.set_text(&desk.name, window, cx);
+                input
+            });
+            cx.observe(&input, move |_, input, cx| {
+                let name = input.read(cx).text().trim().to_owned();
+                if is_valid_name(&name, id, cx.global::<Settings>()) {
+                    change(cx, |settings| {
+                        if let Some(desk) = settings.desks.iter_mut().find(|desk| desk.id == id) {
+                            desk.name = name;
+                        }
+                    });
+                }
+                cx.notify();
+            })
+            .detach();
+            self.names.insert(id, input);
+        }
+    }
+
+    fn general(&self, settings: &Settings, theme: &Theme, cx: &Context<Self>) -> Div {
+        let preferences = cx.weak_entity();
+        let login = switch(
+            LOGIN_ITEM_NAME,
+            self.login_status == LoginItemStatus::On,
+            theme,
+            move |is_enabled, _, cx| {
+                // The window exists while the user clicks on it.
+                let _ = preferences.update(cx, |this, cx| this.change_login_item(is_enabled, cx));
+            },
+        );
+        let login_note = match (&self.login_error, self.login_status) {
+            (Some(error), _) => Some(note(error.clone(), theme).text_color(theme.critical)),
+            (None, LoginItemStatus::Blocked) => Some(note(
+                "macOS blocks the start. Turn the switch on, and allow Narabe in the System \
+                 Settings.",
+                theme,
+            )),
+            (None, LoginItemStatus::Off | LoginItemStatus::On) => None,
+        };
+        // Without the question, a change is permanent. The user must first answer the
+        // question about the current one.
+        let has_trial = Desktop::shared(cx).read(cx).trial().is_some();
+        let asks = switch(
+            "Ask before keeping a change",
+            settings.asks_before_keeping,
+            theme,
+            move |is_on, _, cx| {
+                if !has_trial {
+                    change(cx, |settings| settings.asks_before_keeping = is_on);
+                }
+            },
+        )
+        .when(has_trial, |this| this.opacity(DISABLED_OPACITY));
+        let asks_note = if has_trial {
+            ANSWER_FIRST
+        } else if settings.asks_before_keeping {
+            "Without an answer, Narabe restores the earlier arrangement after 15 seconds."
+        } else {
+            "Narabe keeps each change immediately. A display that shows no image stays dark."
+        };
+        let version = match BUILD {
+            Some(build) => format!("Narabe {VERSION} ({build})"),
+            None => format!("Narabe {VERSION}"),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .gap_4()
+            .child(div().child(login).children(login_note))
+            .child(div().child(asks).child(note(asks_note, theme)))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(note(version, theme))
+                    .child(
+                        Button::new("website", "Narabe on GitHub").on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(OpenWebsite), cx);
+                        }),
+                    ),
+            )
+    }
+
+    fn shortcuts(&self, settings: &Settings, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let commands: Vec<_> = Command::ALL
+            .into_iter()
+            .map(|command| {
+                let shortcut = settings.shortcuts.get(&command);
+                let target = ShortcutTarget::Command(command);
+                self.shortcut_row(target, command.label().into(), shortcut, theme, cx)
+            })
+            .collect();
+        let desks: Vec<_> = settings
+            .desks
+            .iter()
+            .map(|desk| {
+                let (target, name) = (ShortcutTarget::Desk(desk.id), desk.name.clone());
+                self.shortcut_row(target, name.into(), desk.shortcut.as_ref(), theme, cx)
+            })
+            .collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(section_title("Commands"))
+            .children(commands)
+            .child(section_title("Desks").pt_4())
+            .when(desks.is_empty(), |this| {
+                this.child(note(
+                    "Save an arrangement as a desk in the panel. Its shortcut appears here.",
+                    theme,
+                ))
+            })
+            .children(desks)
+            .child(
+                note(
+                    "Click a shortcut, and press the new keys. Delete removes it. Esc cancels.",
+                    theme,
+                )
+                .pt_4(),
+            )
+    }
+
+    fn shortcut_row(
+        &self,
+        target: ShortcutTarget,
+        label: SharedString,
+        shortcut: Option<&String>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let is_recording = self.recording == Some(target);
+        let shortcut: Option<Shortcut> = shortcut.and_then(|text| text.parse().ok());
+        let text = match (is_recording, shortcut) {
+            (true, _) => "Press the keys".to_owned(),
+            (false, Some(shortcut)) => shortcut.label(),
+            (false, None) => "None".to_owned(),
+        };
+        let has_value = is_recording || shortcut.is_some();
+        let conflict = shortcut
+            .and_then(|shortcut| {
+                let effect = system_use(shortcut)?;
+                Some(format!(
+                    "macOS uses {} for {effect}. Choose other keys.",
+                    shortcut.label()
+                ))
+            })
+            .filter(|_| !is_recording);
+        let replacement = self
+            .replacement
+            .as_ref()
+            .filter(|(other, _)| *other == target)
+            .map(|(_, text)| text.clone());
+        let hover = theme.hover;
+        let id = match target {
+            ShortcutTarget::Command(command) => ("command", command as usize),
+            ShortcutTarget::Desk(id) => ("desk", id as usize),
+        };
+        let field = control(id, Role::Button, format!("Shortcut for {label}"), theme)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .w(SHORTCUT_WIDTH)
+            .h(CONTROL_HEIGHT)
+            .rounded(px(6.))
+            .bg(theme.control)
+            .when(!has_value, |this| this.text_color(theme.text_muted))
+            .hover(move |style| style.bg(hover))
+            .when(is_recording, |this| this.border_color(theme.focus_ring))
+            .tooltip(tooltip("Click, and press the new keys"))
+            .on_click(cx.listener(move |this, _, window, cx| this.record(target, window, cx)))
+            .child(text);
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .min_h(px(32.))
+                    .child(div().min_w_0().truncate().child(label))
+                    .child(field),
+            )
+            .children(conflict.map(|text| note(text, theme).text_color(theme.critical)))
+            .children(replacement.map(|text| note(text, theme)))
+    }
+
+    fn desks(&self, settings: &Settings, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        if settings.desks.is_empty() {
+            return div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(section_title("No desks yet"))
+                .child(note(
+                    "Arrange your displays in the panel, and select Save as desk. Narabe restores \
+                     the desk when you connect the same displays again.",
+                    theme,
+                ));
+        }
+        let last = settings.desks.len() - 1;
+        let rows: Vec<_> = settings
+            .desks
+            .iter()
+            .enumerate()
+            .map(|(index, desk)| {
+                self.desk_row(desk, settings, theme, cx)
+                    .when(index < last, |this| this.child(divider(theme).mt_4()))
+            })
+            .collect();
+        div().flex().flex_col().gap_4().children(rows)
+    }
+
+    fn desk_row(
+        &self,
+        desk: &Desk,
+        settings: &Settings,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let id = desk.id;
+        let input = self.names.get(&id);
+        let is_name_valid =
+            input.is_none_or(|input| is_valid_name(input.read(cx).text().trim(), id, settings));
+        let displays: Vec<_> = desk
+            .layout
+            .placements
+            .iter()
+            .map(|placement| {
+                settings
+                    .display_names
+                    .get(&placement.key)
+                    .map_or("Unknown display", String::as_str)
+            })
+            .collect();
+        let is_deleting = self.deleting == Some(id);
+        let delete = Button::icon_only(("delete", id as usize), "Delete desk", Icon::Trash)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.deleting = Some(id);
+                cx.notify();
+            }));
+        let cancel = Button::new(("cancel", id as usize), "Cancel").on_click(cx.listener(
+            |this, _, _, cx| {
+                this.deleting = None;
+                cx.notify();
+            },
+        ));
+        let confirm = Button::new(("confirm", id as usize), "Delete")
+            .primary()
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(id) = this.deleting.take() {
+                    change(cx, |settings| settings.desks.retain(|desk| desk.id != id));
+                }
+            }));
+        let automatic = switch(
+            "Apply when these displays are connected",
+            desk.is_automatic,
+            theme,
+            move |is_on, _, cx| {
+                change(cx, |settings| {
+                    if let Some(desk) = settings.desks.iter_mut().find(|desk| desk.id == id) {
+                        desk.is_automatic = is_on;
+                    }
+                });
+            },
+        )
+        // Each desk has a switch with the same name.
+        .id(("automatic", id as usize));
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().w(NAME_WIDTH).children(input.cloned()))
+                    .child(div().flex_1())
+                    .map(|this| {
+                        if is_deleting {
+                            this.child(note("Delete this desk?", theme))
+                                .child(cancel)
+                                .child(confirm)
+                        } else {
+                            this.child(delete)
+                        }
+                    }),
+            )
+            .when(!is_name_valid, |this| {
+                this.child(
+                    note("Enter a name that no other desk has.", theme).text_color(theme.critical),
+                )
+            })
+            .child(note(displays.join(", "), theme).py_1())
+            .child(automatic)
+    }
+}
+
+fn is_valid_name(name: &str, id: u32, settings: &Settings) -> bool {
+    !name.is_empty() && !settings.has_desk_named(name, Some(id))
+}
+
+impl Render for Preferences {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let settings = cx.global::<Settings>().clone();
+        self.update_names(&settings.desks, window, cx);
+        let content = match self.tab {
+            Tab::General => self.general(&settings, &theme, cx),
+            Tab::Shortcuts => self.shortcuts(&settings, &theme, cx),
+            Tab::Desks => self.desks(&settings, &theme, cx),
+        };
+        let preferences = cx.weak_entity();
+        let tabs = tabs(
+            &Tab::ALL,
+            self.tab,
+            Tab::label,
+            &theme,
+            move |tab, _, cx| {
+                // The window exists while the user clicks on it.
+                let _ = preferences.update(cx, |this, cx| this.show_tab(tab, cx));
+            },
+        );
+        window_root(&theme)
+            .bg(theme.panel)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::on_close))
+            .capture_key_down(cx.listener(Self::on_key_down))
+            .flex()
+            .flex_col()
+            .child(div().flex().flex_none().justify_center().py_4().child(tabs))
+            .child(
+                div()
+                    .id(self.tab.label())
+                    .role(Role::TabPanel)
+                    .aria_label(self.tab.label())
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(PADDING)
+                    .pb(PADDING)
+                    .child(content),
+            )
+    }
+}
