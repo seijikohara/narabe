@@ -1,0 +1,507 @@
+# Use Narabe
+
+This guide is for people who installed Narabe.
+For the installation, read the [README](../README.md#install).
+
+- [Open the panel](#open-the-panel)
+- [Select a display](#select-a-display)
+- [Change the text size](#change-the-text-size)
+- [Arrange the displays](#arrange-the-displays)
+- [Keep or revert a change](#keep-or-revert-a-change)
+- [Change the brightness](#change-the-brightness)
+- [Save an arrangement as a desk](#save-an-arrangement-as-a-desk)
+- [Change the settings](#change-the-settings)
+- [Control Narabe from a script](#control-narabe-from-a-script)
+- [Solve a problem](#solve-a-problem)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+
+## Open the panel
+
+Narabe has an icon in the menu bar: two displays.
+
+| Goal | Action |
+| --- | --- |
+| Open or close the panel | Click the icon |
+| Close the panel | Press <kbd>Esc</kbd>, or click outside the panel |
+| Open the menu | Click the icon with the right button, or hold <kbd>⌃</kbd> and click it |
+
+The menu contains the commands **Match Text Sizes**, **Settings…**, and **Quit Narabe**.
+**Match Text Sizes** uses the main display as the [reference](#match-the-text-sizes).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/panel-dark.png">
+  <img src="images/panel-light.png" alt="The panel with a drawing of three displays, the text sizes, a sample text, the brightness, three buttons, and two desks" width="340">
+</picture>
+
+The panel has these parts, from top to bottom:
+
+| Part | Content |
+| --- | --- |
+| Drawing | The connected displays with their real proportions and positions |
+| Settings of the selected display | Its text size, its brightness, and the commands for several displays |
+| **Desks** | The saved arrangements for the connected displays |
+| Lower edge | **Identify**, the settings, and the button that quits Narabe |
+
+## Select a display
+
+Click a display in the drawing. The panel then shows its settings.
+Without a click, the panel shows the settings of the main display.
+
+The drawing contains this information:
+
+| Mark | Meaning |
+| --- | --- |
+| Number | The number of the display. The numbers increase from left to right. |
+| Thick upper edge | The menu bar. It marks the main display. |
+| Thick lower edge | The display of a MacBook |
+| **Aa** | A text of this display, as large as it is there now |
+| Length below the drawing | The width of the selected display in millimeters |
+| Grid | The distance between two lines is 10 cm |
+
+If a display is too small for its name in the drawing, point to it to see the name.
+Displays of the same model get their position as an addition, such as **Aoba 27U (left)**.
+
+To find out which display has which number, click **Identify**.
+Each display then shows its number, its name, and its size for 3 seconds.
+A display that [shows the image of another display](#show-the-same-image-on-two-displays) has no number of its own on the screen.
+
+## Change the text size
+
+The size of the desktop decides how large texts are and how much space you have.
+A smaller desktop has larger texts.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/preview-dark.png">
+  <img src="images/preview-light.png" alt="The panel while the pointer is on the second letter. The sample shows a text with a height of 3.4 mm, and the note below it says 1600 × 900." width="340">
+</picture>
+
+1. Select the display.
+2. Below **Text size**, point to a letter. The sample shows a text as large as it is on this display after the change. The panel also shows the height of a capital letter in millimeters.
+3. Click the letter. Narabe changes the size and [asks whether you want to keep it](#keep-or-revert-a-change).
+
+The letters start with **Larger text** on the left side and end with **More space** on the right side.
+A point marks the current size.
+
+The row contains the sizes that fill the display without distortion.
+The other settings are next to **Text size**:
+
+| Control | Content |
+| --- | --- |
+| Size, such as **1920 × 1080** | All sizes that macOS offers. **Low resolution** marks a size with less sharp texts. |
+| Rate, such as **60 Hz** | The refresh rates for the current size. The control is visible only if the display has more than one rate. |
+
+After a change of the size, Narabe keeps the refresh rate if possible. Otherwise, it selects the highest one.
+
+### Match the text sizes
+
+1. Select the display with the correct text size. This display is the reference and does not change.
+2. Click **Match text sizes**. Narabe changes the sizes of the other displays in one step.
+3. Click **Keep**.
+
+Narabe selects the size at which texts are closest to the texts on the reference.
+It prefers sizes with sharp texts. A difference can remain, because macOS offers only some sizes for each display.
+
+The button is not available in these cases. Point to it to see the reason:
+
+- The other displays already have the closest size.
+- The selected display does not report its physical size.
+- No other display reports its physical size.
+
+Displays without a physical size keep their size.
+
+## Arrange the displays
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/arrange-dark.png">
+  <img src="images/arrange-light.png" alt="The panel while the pointer drags the MacBook below the left display. A dashed border shows its new place." width="340">
+</picture>
+
+| Goal | Action |
+| --- | --- |
+| Move a display | Drag it in the drawing. The dashed border shows its new place. |
+| Cancel a drag | Press <kbd>Esc</kbd> before you release the button |
+| Change the main display | Select the display and click **Make main**, or drag the menu bar in the drawing to it |
+| Exchange two displays of the same model | Click **Swap** |
+
+Each display must touch another display, because macOS allows no gaps.
+While you drag, a display aligns with the edges and the middle of the display that it touches.
+For another position, use the keyboard.
+
+**Swap** helps if macOS confuses two equal displays, for example after a sleep.
+The button is visible only with exactly two displays of the same model.
+
+### Move a display with the keyboard
+
+1. Press <kbd>Tab</kbd> until a display in the drawing has the focus.
+2. Press an arrow key to select another display.
+3. Hold <kbd>⌥</kbd> and press an arrow key. The display moves by 20 points in the drawing. With <kbd>⌥⇧</kbd>, it moves by 1 point.
+4. Press <kbd>Return</kbd> to try the arrangement, or <kbd>Esc</kbd> to cancel it.
+
+The real displays do not change before you press <kbd>Return</kbd>.
+Narabe then [asks whether you want to keep the arrangement](#keep-or-revert-a-change).
+
+### Show the same image on two displays
+
+1. Select the display that must show another image.
+2. Click **Mirror**, and select a display below **Show the image of**.
+
+The drawing then shows the display as a small number inside the other display.
+To end the mirroring, click this number, and click **Stop mirroring**. The display then appears on the right side of the other displays.
+
+A display that shows another image has no text size of its own in the panel.
+
+## Keep or revert a change
+
+After each change of the sizes, the refresh rates, or the arrangement, a question appears on every display.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/confirmation-dark.png">
+  <img src="images/confirmation-light.png" alt="The question “Keep this arrangement?” with 11 remaining seconds and the buttons Revert and Keep" width="340">
+</picture>
+
+| Goal | Action |
+| --- | --- |
+| Keep the change | Click **Keep**, or press <kbd>Return</kbd> |
+| Restore the earlier arrangement | Click **Revert**, press <kbd>Esc</kbd>, or wait 15 seconds |
+
+If a display shows no image after a change, wait. The earlier arrangement returns without an action.
+If Narabe quits during the question, macOS restores the last permanent arrangement.
+
+Another change during the question starts the 15 seconds again.
+**Revert** then restores the arrangement before the first change.
+If you apply a desk during the question, Narabe first restores the earlier arrangement.
+
+If another display connects or disconnects during the question, Narabe does not wait for an answer.
+It immediately restores the earlier arrangement of the connected displays.
+If no display is connected, Narabe restores the arrangement when the first one appears.
+
+macOS can reject the earlier arrangement, for example while another app fills the screen.
+The question then stays, and Narabe tries again each second.
+After five attempts, Narabe asks macOS for its last permanent arrangement, which your change did not replace.
+If the earlier arrangement still does not return, click **Revert** to try again, or quit Narabe.
+
+These controls are not available during the question, because their effect is permanent:
+
+- **Save as desk…** and **Update** in the panel
+- [**Ask before keeping a change**](#general) in the settings
+
+Narabe does not ask in these cases:
+
+- You apply a [desk](#save-an-arrangement-as-a-desk).
+- You change the brightness.
+- You turned off [**Ask before keeping a change**](#general).
+
+## Change the brightness
+
+Select a display, and move the slider next to the sun. At 0%, the image of a Mac or a dimmed display stays visible.
+
+Narabe selects the first method that works for the display:
+
+| Method | Displays | Note below the slider |
+| --- | --- | --- |
+| macOS controls the backlight | The display of a Mac and displays of Apple | None |
+| Narabe sends a command over the cable (DDC/CI) | External displays that answer such commands | None |
+| Narabe darkens the image | All other displays | **Dimmed by software** |
+
+For a display that does not answer, Narabe needs about half a second to select the method.
+Until then, you see **Reading the brightness…**.
+
+Some displays answer only some seconds after a sleep. Narabe therefore tries the commands again after a sleep and when you open the panel.
+It waits at least 5 seconds between two attempts. When the display answers, Narabe ends the dimming by software.
+
+> [!NOTE]
+> The dimming by software replaces the correction of the colors by the color profile.
+> The colors can therefore look different. At 100%, Narabe restores the correction.
+
+macOS removes the dimming by software after a sleep or when a display connects. Narabe then applies it again.
+With the other two methods, Narabe sends nothing after a reconnection, because the display keeps its value.
+Narabe does not save the dimming by software when it quits. Only a [desk](#save-an-arrangement-as-a-desk) contains it.
+
+## Save an arrangement as a desk
+
+A desk contains the sizes, the refresh rates, the positions, the mirroring, and the brightness of all connected displays.
+
+1. Arrange your displays.
+2. Click **Save as desk…** in the panel.
+3. Enter a name, such as `Office`, and click **Save**.
+
+Narabe applies the desk when you connect exactly the same displays again. The message **Applied the desk Office** appears.
+
+Displays can disappear for a short time, for example during a sleep.
+If the same displays return within 10 seconds, Narabe does not apply the desk.
+They keep the arrangement that they had before, also if you changed it after you saved the desk.
+
+| Goal | Action |
+| --- | --- |
+| Apply a desk | Click its name in the panel. Narabe does not ask whether you want to keep the arrangement. |
+| Replace a desk with the current arrangement | Click **Update** next to its name |
+| Rename or delete a desk | Open the [settings](#desks) |
+
+A check mark shows the desk that the displays have now.
+**Update** is visible only for the other desks.
+The check mark ignores a brightness that macOS controls, because macOS adapts it to the light in the room.
+
+The panel lists only the desks for the connected displays.
+A MacBook with a closed lid is another combination, because macOS turns its display off. Save another desk for it.
+
+If several desks have the same displays, Narabe automatically applies the one that you saved last.
+To select another one, turn off [**Apply when these displays are connected**](#desks) for the desks that you saved later.
+
+Narabe applies a desk automatically only when the connected displays change while it runs.
+After the start of Narabe, click the desk in the panel if necessary.
+
+If a display no longer offers its saved size, for example with another cable, it keeps its current size.
+
+If macOS rejects the arrangement of a desk, a message shows the reason. The brightness then also stays the same.
+
+A size or a refresh rate can disconnect a display, for example with an unsuitable cable.
+Narabe arranges the same displays automatically at most three times in one minute. A message then says that it stopped.
+Click the desk in the panel to apply it again.
+
+## Change the settings
+
+To open the settings, click the button **Settings** at the lower edge of the panel, or press <kbd>⌘,</kbd> while the panel is open.
+Narabe saves each change immediately. The window has three pages: **General**, **Shortcuts**, and **Desks**.
+
+### General
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-general-dark.png">
+  <img src="images/settings-general-light.png" alt="The page General with the start at login and the question before keeping a change" width="560">
+</picture>
+
+| Setting | Values | Effect |
+| --- | --- | --- |
+| **Start at login** | On, **Off** | macOS starts Narabe when you log in |
+| **Ask before keeping a change** | **On**, Off | Narabe [asks after a change](#keep-or-revert-a-change). Without an answer, the earlier arrangement returns after 15 seconds. |
+
+Bold values are the defaults.
+The page also shows the version of Narabe. **Narabe on GitHub** opens the website of the project.
+
+While Narabe [asks about a change](#keep-or-revert-a-change), you cannot change **Ask before keeping a change**.
+
+> [!WARNING]
+> Without the question, Narabe keeps each change immediately.
+> A display that shows no image stays dark until you change its size again.
+
+While **Start at login** is on, the System Settings list Narabe in the login items.
+If you remove it there, the setting changes to **Off**.
+macOS asks for a new [approval](../README.md#approve-the-app) after each update.
+Start the app once after an update and approve it, so that it can start at the next login.
+
+Narabe follows the light or dark appearance of macOS.
+
+### Shortcuts
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-shortcuts-dark.png">
+  <img src="images/settings-shortcuts-light.png" alt="The page Shortcuts with five commands and two desks. Some of them have a shortcut." width="560">
+</picture>
+
+These shortcuts work in every app. After the installation, no command has a shortcut.
+
+| Command | Effect |
+| --- | --- |
+| **Match text sizes** | [Matches the texts](#match-the-text-sizes) of all displays with the main display |
+| **Larger text**, **Smaller text** | Selects the next size on the display with the pointer |
+| **Brighter**, **Darker** | Changes the brightness of the display with the pointer by one sixteenth |
+| Name of a desk | Applies the desk |
+
+To set a shortcut:
+
+1. Click the field next to the command. The field shows **Press the keys**.
+2. Press the new keys. A shortcut needs <kbd>⌘</kbd>, <kbd>⌃</kbd>, or <kbd>⌥</kbd>. A function key works alone.
+
+<kbd>⌫</kbd> removes the shortcut, and <kbd>Esc</kbd> cancels the change.
+The arrow keys cannot be a part of a shortcut.
+
+The page shows a note below a shortcut in these cases:
+
+| Note | Cause and solution |
+| --- | --- |
+| **macOS uses … for …. Choose other keys.** | macOS has the same shortcut after its installation. Set another one. |
+| **… has no shortcut now, because it had ….** | Another command or desk had the shortcut. It lost the shortcut. |
+
+Narabe compares the shortcut with a fixed list. It does not find the shortcuts that you changed in the System Settings.
+
+> [!NOTE]
+> The shortcuts in the menus of Narabe work first, also while you record a shortcut.
+> For example, <kbd>⌘Q</kbd> quits Narabe, and <kbd>⌘H</kbd> hides it.
+
+### Desks
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-desks-dark.png">
+  <img src="images/settings-desks-light.png" alt="The page Desks with the desks Studio and Reading. Each one has a field for the name, its displays, a switch, and a trash can." width="560">
+</picture>
+
+The page lists all desks, also those whose displays are not connected.
+
+| Goal | Action |
+| --- | --- |
+| Rename a desk | Change the text in the field. Narabe saves the name while you type. |
+| Apply the desk only when you ask for it | Turn off **Apply when these displays are connected** |
+| Delete a desk | Click the trash can, and click **Delete**. You cannot restore the desk. |
+
+## Control Narabe from a script
+
+Scripts and other apps control Narabe with addresses. macOS starts Narabe if it does not run.
+The option `-g` of `open` keeps the current app in front:
+
+```sh
+open -g "narabe://desk?name=Office"
+```
+
+| Address | Effect |
+| --- | --- |
+| `narabe://desk?name=Office` | Applies the desk with this name |
+| `narabe://match` | Matches the texts of all displays with the main display |
+| `narabe://match?reference=builtin` | Matches the texts with another display |
+| `narabe://size?display=main&width=1920` | Selects the size with this width |
+| `narabe://size?display=main&text=larger` | Selects the next size with larger texts. Use `smaller` for smaller texts. |
+| `narabe://brightness?level=40` | Changes the brightness of all displays, from 0 to 100 percent |
+| `narabe://brightness?display=builtin&level=40` | Changes the brightness of one display |
+
+The options `display` and `reference` accept these values:
+
+| Value | Display |
+| --- | --- |
+| `main` | The main display |
+| `builtin` | The display of the Mac |
+| Another text | The display with this name in the panel, such as `Aoba%2027U%20(left)` |
+
+Follow these rules:
+
+- Put the address in quotation marks, and separate the options with `&`.
+- Write `%20` for a space in a name.
+- Capital and small letters from A to Z are equal in a name.
+- Use a width from the row of letters in the panel. To see the size, point to a letter. Narabe does not accept the other sizes.
+
+After `match` and `size`, Narabe [asks whether you want to keep the change](#keep-or-revert-a-change).
+To change the displays without a question, use a desk.
+
+## Solve a problem
+
+| Problem | Cause and solution |
+| --- | --- |
+| A display shows no image after a change | Wait 15 seconds, or press <kbd>Esc</kbd>. The earlier arrangement returns. If it does not return, [quit Narabe](#keep-or-revert-a-change). |
+| **Dimmed by software** appears for an external display | The display does not answer commands. If its own menu has a setting for DDC/CI, turn it on, wait 5 seconds, and open the panel again. |
+| The slider moves, but the brightness stays the same | The display ignores the command. Use the buttons on it. |
+| The colors look different | Narabe [dims the display by software](#change-the-brightness). Set the brightness to 100%. |
+| **Brighter** or **Darker** jumps to an unexpected value | The brightness changed without Narabe. Open the panel, so that Narabe reads the current value. |
+| **Match text sizes** is not available | Point to the button to see [the reason](#match-the-text-sizes) |
+| The texts still have a small difference | macOS offers no closer size for this display |
+| Two equal displays have the wrong sides | Click **Swap** |
+| A desk is not in the panel | Other displays are connected than those in the desk. The [settings](#desks) list the displays of each desk. |
+| Narabe applies the wrong desk | Turn off [**Apply when these displays are connected**](#desks) for the other desks |
+| The icon is not in the menu bar | The menu bar has too little space. Close another app, or open Narabe again to see the panel or the settings. |
+
+### Notes in the panel
+
+| Text | Cause and solution |
+| --- | --- |
+| **No display is connected. Connect one to arrange it.** | macOS reports no display. Connect a display. |
+| **This display does not report its physical size, so Narabe cannot show a text in its real size.** | A projector or a television is a possible cause. You can still select a size. The text also appears if the display with the panel has no size. |
+| **Reading the brightness…** | Wait until the display answers |
+| **The display does not report its brightness. Use the buttons on it.** | The display does not answer any more. Open the panel again, or use the buttons on the display. |
+| **The display rejected the change. Use the buttons on it.** | The display did not accept the brightness. Try again, or use the buttons on the display. |
+| **Another desk has this name. Enter another one.** | Each desk needs its own name |
+| **First, keep or revert the new arrangement** | Narabe [asks about a change](#keep-or-revert-a-change). Click **Keep** or **Revert** in the question. |
+
+The settings show the last note too.
+
+### Notes in the question
+
+| Text | Cause and solution |
+| --- | --- |
+| **Otherwise, the earlier arrangement returns.** | No action is necessary to restore the earlier arrangement |
+| **macOS rejected the earlier arrangement. Narabe tries again each second.** | Wait some seconds. If another app fills the screen, leave its full screen. |
+| **The earlier arrangement did not return. Click Revert to try again.** | macOS rejected all attempts. Click **Revert**, or quit Narabe. macOS then restores its last permanent arrangement. |
+
+### Messages
+
+A message appears at the lower edge of the display. To close it, click it.
+
+| Message | Cause and solution |
+| --- | --- |
+| **Narabe is ready. Click the displays in the menu bar** | This message appears only after the first start |
+| **Some saved settings were not readable. Check your desks and shortcuts** | Narabe removed only the unreadable parts, and [kept a copy](#restore-unreadable-settings) of the earlier settings |
+| **Applied the desk …** | You connected the displays of this desk. No action is necessary. |
+| **Narabe no longer arranges these displays, because they disconnected several times** | The displays possibly reject a size or a refresh rate of the [desk](#save-an-arrangement-as-a-desk). Check the cable, select other values, and click **Update**. |
+| **macOS restored the earlier arrangement** | macOS rejected the attempts of Narabe, but its own arrangement returned. No action is necessary. |
+| **macOS did not restore the earlier arrangement. Click Revert to try again, or quit Narabe** | [The question](#keep-or-revert-a-change) is still open. If you quit Narabe, macOS restores its last permanent arrangement. |
+| **The displays of the desk … are not connected** | Connect all displays of the desk, and disconnect the others |
+| **… is not available, because another app uses it** | Narabe cannot use this shortcut. [Set another one](#shortcuts), or remove it in the other app and start Narabe again. |
+| **macOS did not accept the arrangement (error …)** | macOS rejected the change. Try another size or position. |
+| **The display does not offer the size …** | The sizes of the display changed. Open the panel again, and select another size. |
+| **The display is not connected** | The display disconnected during the change. Connect it again. |
+
+The page **General** shows these texts below **Start at login**:
+
+| Text | Cause and solution |
+| --- | --- |
+| **macOS blocks the start. Turn the switch on, and allow Narabe in the System Settings.** | You turned off the login item in the System Settings. Turn on the switch. The System Settings open, and you can allow Narabe there. |
+| **The login item did not change: …** | macOS rejected the change. The end of the text contains the reason of macOS. The login items are in **System Settings** > **General** > **Login Items & Extensions**. |
+
+The page **Desks** shows **Enter a name that no other desk has.** if the name is empty or belongs to another desk. The desk then keeps its last correct name.
+
+A wrong [address](#control-narabe-from-a-script) shows one of these messages. Narabe then changes nothing.
+
+| Message | Solution |
+| --- | --- |
+| **… is not a command of Narabe** | Use only the addresses in the table |
+| **The option … is unknown** | Use only the options of this address |
+| **The option … conflicts with another option** | Use each option once. Use either `width` or `text`. |
+| **The option … is missing** | Add the option |
+| **The value … of the option … is not valid** | Correct the value. The brightness is a whole number from 0 to 100, and the width is a whole number from 1. |
+| **You have no desk with the name …** | Compare the name with the names in the settings |
+| **The display is not connected** | Compare the name with the name in the panel. The addition, such as **(left)**, changes with the position. |
+| **The display has no size with the width …** | Use a width from the row of letters in the panel |
+
+If the solution does not help, [open an issue](https://github.com/seijikohara/narabe/issues).
+
+### Restore unreadable settings
+
+If a part of the saved settings is not readable, Narabe uses the default for this part.
+A desk without a readable name or arrangement disappears from the list.
+Before that, Narabe saves a copy of all earlier settings. The next copy replaces it.
+To see the copy, run this command:
+
+```sh
+defaults read io.github.seijikohara.narabe UnreadableSettings
+```
+
+## Keyboard shortcuts
+
+The shortcuts for the commands and the desks work in every app. You [set them](#shortcuts) in the settings.
+The other shortcuts work in the panel and in the settings:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>Tab</kbd> <kbd>⇧Tab</kbd> | Select the next or the previous control |
+| <kbd>Return</kbd> <kbd>Space</kbd> | Click the selected control |
+| <kbd>⌘,</kbd> | Show the settings |
+| <kbd>⌘W</kbd> <kbd>Esc</kbd> | Cancel the current action, such as a drag or an open list. Without one, close the panel or the window. |
+| <kbd>⌘H</kbd> <kbd>⌥⌘H</kbd> | Hide Narabe, or hide all other apps |
+| <kbd>⌘Q</kbd> | Quit Narabe |
+
+These shortcuts work in the panel while the named part has the focus:
+
+| Part | Keys | Action |
+| --- | --- | --- |
+| Display in the drawing | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Select the next display on this side |
+| Display in the drawing | <kbd>⌥</kbd> and an arrow key | Move the display by 20 points |
+| Display in the drawing | <kbd>⌥⇧</kbd> and an arrow key | Move the display by 1 point |
+| Display in the drawing | <kbd>Return</kbd> | Try the new arrangement |
+| Display in the drawing | <kbd>Esc</kbd> | Cancel the new arrangement |
+| Row of letters | <kbd>←</kbd> <kbd>→</kbd> | Show a larger or a smaller text in the sample |
+| Row of letters | <kbd>Return</kbd> <kbd>Space</kbd> | Apply the size in the sample |
+| Brightness | <kbd>←</kbd> <kbd>→</kbd> | Change the brightness by one sixteenth |
+| Brightness | <kbd>Home</kbd> <kbd>End</kbd> | Select 0% or 100% |
+| Name of a new desk | <kbd>Return</kbd> | Save the desk |
+
+This shortcut works in the settings:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>⌘M</kbd> | Move the window to the Dock |

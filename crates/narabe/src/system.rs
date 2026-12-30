@@ -1,0 +1,86 @@
+//! The functions of macOS that the app needs.
+//!
+//! The tests replace them, because a test must not change the displays of the
+//! user.
+
+use narabe_core::{Display, Layout};
+use narabe_macos::{
+    BrightnessControl, BrightnessMethod, Error, HotKeyError, HotKeys, Lifetime, Shortcut,
+};
+
+/// Reads the displays and changes their arrangement.
+pub trait System {
+    /// Returns an error if the list is unknown. No display is connected if the list
+    /// is empty.
+    fn displays(&self) -> Result<Vec<Display>, Error>;
+    fn arrange(
+        &self,
+        layout: &Layout,
+        displays: &[Display],
+        lifetime: Lifetime,
+    ) -> Result<(), Error>;
+    /// Restores the arrangement that macOS keeps after the app quits. macOS reports
+    /// no result.
+    fn restore_permanent_arrangement(&self);
+}
+
+/// Changes the brightness of one display. The worker thread owns the values.
+pub trait Dimmer {
+    fn method(&self) -> BrightnessMethod;
+    fn level(&mut self) -> Result<f32, Error>;
+    fn set_level(&mut self, level: f32) -> Result<(), Error>;
+    /// Restores the image that an earlier control of the display darkened.
+    fn restore_image(&self);
+}
+
+/// Registers the shortcuts that work in every app.
+pub trait ShortcutRegistry {
+    /// Replaces all shortcuts. Returns an error for each one that is not available.
+    fn replace(&mut self, shortcuts: Vec<Shortcut>) -> Vec<HotKeyError>;
+}
+
+/// The Mac on which the app runs.
+pub struct ThisMac;
+
+impl System for ThisMac {
+    fn displays(&self) -> Result<Vec<Display>, Error> {
+        narabe_macos::displays()
+    }
+
+    fn arrange(
+        &self,
+        layout: &Layout,
+        displays: &[Display],
+        lifetime: Lifetime,
+    ) -> Result<(), Error> {
+        narabe_macos::arrange(layout, displays, lifetime)
+    }
+
+    fn restore_permanent_arrangement(&self) {
+        narabe_macos::restore_permanent_arrangement();
+    }
+}
+
+impl Dimmer for BrightnessControl {
+    fn method(&self) -> BrightnessMethod {
+        Self::method(self)
+    }
+
+    fn level(&mut self) -> Result<f32, Error> {
+        Self::level(self)
+    }
+
+    fn set_level(&mut self, level: f32) -> Result<(), Error> {
+        Self::set_level(self, level)
+    }
+
+    fn restore_image(&self) {
+        Self::restore_image(self);
+    }
+}
+
+impl ShortcutRegistry for HotKeys {
+    fn replace(&mut self, shortcuts: Vec<Shortcut>) -> Vec<HotKeyError> {
+        Self::replace(self, shortcuts)
+    }
+}
