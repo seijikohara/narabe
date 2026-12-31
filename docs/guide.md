@@ -236,7 +236,7 @@ It waits at least 5 seconds between two attempts. When the display answers, Nara
 macOS removes the dimming by software after a sleep, when a display connects, or when you select another color profile.
 Narabe then restores the image for a moment, reads the color profile, and applies the dimming again.
 With the other two methods, Narabe sends nothing after a reconnection, because the display keeps its value.
-Narabe does not save the dimming by software when it quits. Only a [desk](#save-an-arrangement-as-a-desk) contains it.
+When Narabe quits, macOS also removes the dimming by software. Narabe saves the dimming of each display, and applies it again at its next start.
 
 ## Save an arrangement as a desk
 

@@ -1,13 +1,13 @@
 //! The state of the app: the displays, their brightness, and the last change.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     mem,
     time::{Duration, Instant},
 };
 
 use futures_channel::mpsc;
-use gpui::{App, Context, Entity, EventEmitter, Global, Task};
+use gpui::{App, Context, Entity, EventEmitter, Global, Subscription, Task};
 use narabe_core::{
     Action, Desk, DesktopSize, Diagonal, Display, DisplayBrightness, DisplayKey, DisplayName,
     Layout, LengthUnit, ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for,
@@ -17,7 +17,7 @@ use narabe_macos::{BrightnessMethod, Error, Lifetime, pointer_display};
 
 use crate::{
     brightness::{LastChange, Reading, Worker},
-    settings::{self, Command, Settings},
+    settings::{self, Command, DimmedLevel, Settings},
     system::System,
 };
 
@@ -35,6 +35,10 @@ const REPEATED_CONNECTION: &str = "Narabe no longer arranges these displays, bec
 pub const BRIGHTNESS_STEP: f32 = 1. / 16.;
 /// The smallest difference of the brightness that the user can see.
 const VISIBLE_DIFFERENCE: f32 = 0.02;
+
+/// The time between the last change of the brightness and the change of the
+/// settings. The app does not save each position of a moving slider.
+const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 /// The global access to the state.
 struct Shared(Entity<Desktop>);
@@ -80,12 +84,18 @@ pub struct Desktop {
     brightness_requests: BTreeMap<DisplayKey, BrightnessRequest>,
     /// The number of requests since the start of the app.
     brightness_request_count: u64,
+    /// The displays that need their saved dimming no more, because the app already
+    /// restored it or because the user changed the brightness.
+    dimmed_before: BTreeSet<DisplayKey>,
+    /// Saves the dimming after the last change.
+    saving: Option<Task<()>>,
     trial: Option<Trial>,
     /// Continues the trial in each second.
     countdown: Option<Task<()>>,
     reconnections: Reconnections,
     /// Whether other displays connected and the app has not arranged them yet.
     has_new_displays: bool,
+    _quit: Subscription,
 }
 
 impl Desktop {
@@ -120,10 +130,16 @@ impl Desktop {
             brightness: BTreeMap::new(),
             brightness_requests: BTreeMap::new(),
             brightness_request_count: 0,
+            dimmed_before: BTreeSet::new(),
+            saving: None,
             trial: None,
             countdown: None,
             reconnections: Reconnections::default(),
             has_new_displays: false,
+            _quit: cx.on_app_quit(|this, cx| {
+                this.save_dimming(cx);
+                async {}
+            }),
         }
     }
 
@@ -543,6 +559,49 @@ impl Desktop {
             reading.last_change = LastChange::Accepted;
             cx.notify();
         }
+        self.dimmed_before.insert(key.clone());
+        self.save_dimming_later(cx);
+    }
+
+    /// Darkens the images that were dark when the app quit. The first reading of a
+    /// display tells whether the app darkens its image.
+    fn restore_dimming(&mut self, cx: &mut Context<Self>) {
+        let images = self.brightness.values();
+        let images = images.filter(|reading| reading.method == BrightnessMethod::Image);
+        let keys: Vec<_> = images.map(|reading| reading.key.clone()).collect();
+        for key in keys {
+            let saved = cx.global::<Settings>().dimming.get(&key).copied();
+            if self.dimmed_before.insert(key.clone())
+                && let Some(level) = saved
+            {
+                self.set_brightness(&key, level.into(), cx);
+            }
+        }
+    }
+
+    fn save_dimming_later(&mut self, cx: &mut Context<Self>) {
+        self.saving = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_DELAY).await;
+            // The state exists until the app quits.
+            let _ = this.update(cx, |this, cx| this.save_dimming(cx));
+        }));
+    }
+
+    /// Saves which images of the connected displays are dark. Another method needs
+    /// no saved value, because the display keeps its brightness itself.
+    fn save_dimming(&self, cx: &mut App) {
+        settings::change(cx, |settings| {
+            for reading in self.brightness.values() {
+                let level = reading
+                    .level
+                    .filter(|_| reading.method == BrightnessMethod::Image)
+                    .and_then(DimmedLevel::new);
+                match level {
+                    Some(level) => settings.dimming.insert(reading.key.clone(), level),
+                    None => settings.dimming.remove(&reading.key),
+                };
+            }
+        });
     }
 
     /// Returns the current arrangement as a desk.
@@ -732,6 +791,8 @@ impl Desktop {
             }
             self.brightness.insert(reading.key.clone(), reading);
         }
+        self.restore_dimming(cx);
+        self.save_dimming_later(cx);
         cx.notify();
     }
 

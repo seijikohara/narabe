@@ -58,6 +58,35 @@ pub enum ShortcutTarget {
     Desk(u32),
 }
 
+/// The brightness of an image that the app darkens, from 0 to less than 1.
+///
+/// The value is always in this range, also after the app reads it from the
+/// settings. The image therefore stays visible.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "f32", into = "f32")]
+pub struct DimmedLevel(f32);
+
+impl DimmedLevel {
+    /// Returns `None` if the image is not dark, or if the value is not a brightness.
+    pub fn new(level: f32) -> Option<Self> {
+        (0. ..1.).contains(&level).then_some(Self(level))
+    }
+}
+
+impl TryFrom<f32> for DimmedLevel {
+    type Error = String;
+
+    fn try_from(level: f32) -> Result<Self, Self::Error> {
+        Self::new(level).ok_or_else(|| format!("{level} is not the brightness of a dark image"))
+    }
+}
+
+impl From<DimmedLevel> for f32 {
+    fn from(level: DimmedLevel) -> Self {
+        level.0
+    }
+}
+
 /// The settings of the user.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
@@ -73,6 +102,9 @@ pub struct Settings {
     pub model_names: BTreeMap<DisplayKey, String>,
     /// The sizes that the user entered. They replace the reported sizes.
     pub diagonals: BTreeMap<DisplayKey, Diagonal>,
+    /// The brightness of the images that the app darkens. macOS restores the images
+    /// when the app quits, so the app darkens them again after its next start.
+    pub dimming: BTreeMap<DisplayKey, DimmedLevel>,
     /// The shortcuts of the commands. A command without an entry has none.
     pub shortcuts: BTreeMap<Command, String>,
     /// Whether the app explained its icon.
@@ -87,6 +119,7 @@ impl Default for Settings {
             display_names: BTreeMap::new(),
             model_names: BTreeMap::new(),
             diagonals: BTreeMap::new(),
+            dimming: BTreeMap::new(),
             shortcuts: BTreeMap::new(),
             knows_icon: false,
         }
@@ -142,6 +175,7 @@ impl Settings {
             display_names: reader.map("display_names"),
             model_names: reader.map("model_names"),
             diagonals: reader.map("diagonals"),
+            dimming: reader.map("dimming"),
             shortcuts: reader.map("shortcuts"),
             knows_icon: reader.value("knows_icon").unwrap_or(default.knows_icon),
         };
@@ -404,6 +438,9 @@ mod tests {
         let mut settings = fixtures::settings();
         settings.asks_before_keeping = false;
         settings.model_names = settings.display_names.clone();
+        settings.dimming = [fixtures::LEFT, fixtures::RIGHT]
+            .map(|name| (fixtures::key(name), DimmedLevel::new(0.5).unwrap()))
+            .into();
         settings.diagonals = [(fixtures::key(fixtures::LEFT), Diagonal::new(686.).unwrap())].into();
         settings.desks[0].brightness = vec![
             DisplayBrightness {
@@ -482,6 +519,25 @@ mod tests {
         expected.shortcuts.remove(&Command::LargerText);
         let settings = restore_changed(|value| value["shortcuts"]["LargerText"] = json!(4));
         assert_eq!(settings, expected);
+    }
+
+    #[test]
+    fn an_impossible_dimming_is_unreadable() {
+        // A display must not stay dark because of a wrong value.
+        for value in [
+            json!(-0.1),
+            json!(1.),
+            json!(40),
+            json!("dark"),
+            json!(null),
+        ] {
+            let mut expected = full_settings();
+            expected.dimming.remove(&fixtures::key(fixtures::LEFT));
+            let settings = restore_changed(|settings| {
+                settings["dimming"][fixtures::LEFT] = value;
+            });
+            assert_eq!(settings, expected);
+        }
     }
 
     #[test]

@@ -10,6 +10,7 @@ use super::*;
 use crate::{
     brightness,
     fixtures::{self, BUILT_IN, FakeMac, LEFT, RIGHT, key},
+    settings::DimmedLevel,
 };
 
 /// The app on a fake Mac.
@@ -18,11 +19,15 @@ struct Fixture<'a> {
     desktop: Entity<Desktop>,
     notices: Rc<RefCell<Vec<Notice>>>,
     cx: &'a mut TestAppContext,
-    _readings: UnboundedSender<Vec<Reading>>,
+    readings: UnboundedSender<Vec<Reading>>,
 }
 
 impl<'a> Fixture<'a> {
     fn new(settings: Settings, cx: &'a mut TestAppContext) -> Self {
+        Self::with_readings(settings, fixtures::readings(), cx)
+    }
+
+    fn with_readings(settings: Settings, first: Vec<Reading>, cx: &'a mut TestAppContext) -> Self {
         let mac = FakeMac::new(fixtures::displays());
         let notices: Rc<RefCell<Vec<Notice>>> = Rc::default();
         let log = notices.clone();
@@ -35,15 +40,17 @@ impl<'a> Fixture<'a> {
             .detach();
             (desktop, readings)
         });
-        readings.unbounded_send(fixtures::readings()).unwrap();
+        let is_first =
+            |command: &brightness::Command| matches!(command, brightness::Command::Connect(_));
+        assert!(mac.commands().iter().all(is_first));
+        readings.unbounded_send(first).unwrap();
         cx.run_until_parked();
-        mac.commands();
         Self {
             mac,
             desktop,
             notices,
             cx,
-            _readings: readings,
+            readings,
         }
     }
 
@@ -70,6 +77,22 @@ impl<'a> Fixture<'a> {
     fn report(&mut self, displays: Vec<Display>) {
         self.mac.state.borrow_mut().displays = displays;
         self.update(Desktop::refresh);
+    }
+
+    /// Reports the brightness of the right display. The app darkens its image.
+    fn read(&mut self, method: BrightnessMethod, level: f32) {
+        let mut readings = fixtures::readings();
+        readings[1].method = method;
+        readings[1].level = Some(level);
+        self.readings.unbounded_send(readings).unwrap();
+        self.cx.run_until_parked();
+    }
+
+    /// Returns the saved brightness of the darkened images.
+    fn saved_dimming(&self) -> Vec<(DisplayKey, f32)> {
+        let settings = self.cx.read(|cx| cx.global::<Settings>().clone());
+        let levels = settings.dimming.into_iter();
+        levels.map(|(key, level)| (key, level.into())).collect()
     }
 
     fn advance(&mut self, time: Duration) {
@@ -107,10 +130,17 @@ impl<'a> Fixture<'a> {
     }
 
     fn brightness_changes(&self) -> usize {
+        self.brightness_levels().len()
+    }
+
+    fn brightness_levels(&self) -> Vec<(DisplayKey, f32)> {
         let commands = self.mac.commands().into_iter();
         commands
-            .filter(|command| matches!(command, brightness::Command::Change(_)))
-            .count()
+            .filter_map(|command| match command {
+                brightness::Command::Change(change) => Some((change.key, change.level)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn reject_requests(&self, is_rejected: bool) {
@@ -484,4 +514,89 @@ fn a_rejected_automatic_desk_has_no_success_message(cx: &mut TestAppContext) {
     let message = Error::Arrangement(1_001).to_string();
     assert_eq!(fixture.notices(), [Notice::Failed(message)]);
     assert_eq!(fixture.brightness_changes(), 0);
+}
+
+/// Returns settings with a saved dimming of the left and the right display.
+fn settings_with_dimming() -> Settings {
+    let level = |level| DimmedLevel::new(level).unwrap();
+    Settings {
+        dimming: [(key(LEFT), level(0.5)), (key(RIGHT), level(0.25))].into(),
+        ..Settings::default()
+    }
+}
+
+/// Starts the app on a Mac whose right image is not dark.
+fn start_with_dimming(cx: &mut TestAppContext) -> Fixture<'_> {
+    let mut readings = fixtures::readings();
+    readings[1].level = Some(1.);
+    Fixture::with_readings(settings_with_dimming(), readings, cx)
+}
+
+#[gpui::test]
+fn the_app_darkens_an_image_again_after_a_start(cx: &mut TestAppContext) {
+    let mut fixture = start_with_dimming(cx);
+    // The left display accepts commands, so it keeps its brightness itself.
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.25)]);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.25)]);
+
+    // A later reading does not replace the choice of the user.
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 1., cx));
+    fixture.mac.commands();
+    let mut readings = fixtures::readings();
+    readings[1].level = Some(1.);
+    fixture.readings.unbounded_send(readings).unwrap();
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), []);
+}
+
+#[gpui::test]
+fn a_request_before_the_first_reading_replaces_the_saved_dimming(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::with_readings(settings_with_dimming(), Vec::new(), cx);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.75, cx));
+    fixture.mac.commands();
+    fixture.read(BrightnessMethod::Image, 0.75);
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.75)]);
+}
+
+#[gpui::test]
+fn the_app_saves_only_the_dimming_by_software(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    for level in [0.6, 0.5, 0.4] {
+        fixture.update(|desktop, cx| {
+            desktop.set_brightness(&key(LEFT), level, cx);
+            desktop.set_brightness(&key(RIGHT), level, cx);
+        });
+        assert_eq!(fixture.saved_dimming(), [], "the slider still moves");
+        fixture.advance(SAVE_DELAY / 2);
+    }
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.4)]);
+
+    // The display accepts commands now, so the app ends the dimming.
+    fixture.read(BrightnessMethod::Command, 0.8);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), []);
+}
+
+#[gpui::test]
+fn a_disconnected_display_keeps_its_saved_dimming(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.4, cx));
+    fixture.advance(SAVE_DELAY);
+    fixture.readings.unbounded_send(Vec::new()).unwrap();
+    fixture.advance(SAVE_DELAY * 2);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.4)]);
+}
+
+#[gpui::test]
+fn the_end_of_the_app_saves_the_last_dimming(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.4, cx));
+    fixture.cx.update(|cx| cx.shutdown());
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.4)]);
 }
