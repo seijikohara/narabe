@@ -28,6 +28,7 @@ Narabe is a menu bar app that arranges the displays of Macs with Apple silicon.
 - **Desks:** Narabe saves the arrangement, the sizes, and the brightness under a name. Narabe restores a desk when you connect the same displays again, and on request also when Narabe starts.
 - **Way back:** After a change, Narabe asks whether you want to keep the arrangement. Without an answer, the earlier arrangement returns after 15 seconds.
 - **Brightness:** One slider for each display controls the backlight of a Mac or an external display. If a display does not accept the commands, Narabe darkens the image and keeps the color profile.
+- **Start at login:** macOS can start Narabe when you log in. The setting is off after the installation.
 - **Shortcuts:** Your own shortcuts change the text size and the brightness, and apply a desk. Narabe shows a note if macOS uses the same shortcut.
 - **Commands for scripts:** A script changes the displays with an address such as `narabe://desk?name=Office`.
 - **No network access:** Narabe contains no cloud service, no account, and no telemetry.
@@ -123,6 +124,7 @@ Narabe runs in the menu bar. To open the panel, click the icon with the two disp
 | Change the main display | Select the display, and click **Make main**. |
 | Keep a change | Click **Keep**, or press <kbd>Return</kbd>. |
 | Save the arrangement | Click **Save as desk…**, and enter a name. |
+| Start Narabe when you log in | Click **Settings**, and turn on [**Start at login**](docs/guide.md#general). |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/arrange-dark.png">
