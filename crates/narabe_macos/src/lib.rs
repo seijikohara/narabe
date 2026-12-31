@@ -26,5 +26,5 @@ pub use login_item::{
     LoginItemStatus, add_login_item, login_item_status, open_login_item_settings, remove_login_item,
 };
 pub use status_item::{ItemPosition, StatusItem, StatusItemEvent};
-pub use system::show_earlier_instance;
+pub use system::{show_earlier_instance, uses_metric_system};
 pub use window::{NativeWindow, free_closed_windows, pointer_display};

@@ -107,7 +107,24 @@ The button is not available in these cases. Point to it to see the reason:
 - The selected display does not report its physical size.
 - No other display reports its physical size.
 
-Displays without a physical size keep their size.
+Displays without a physical size keep their size. [Enter the size](#enter-the-size-of-a-display) to include them.
+
+### Enter the size of a display
+
+Some televisions and projectors report no physical size or a wrong one.
+Narabe calculates the samples, the drawing, and the matching texts with the size that you enter.
+
+1. Select the display.
+2. Click **Enter size…** below the letters. If the display reports a size, the button shows it, such as **Diagonal 27.1 in**.
+3. Enter the diagonal of the image, and press <kbd>Return</kbd> or click **Save**.
+
+| Fact | Value |
+| --- | --- |
+| Unit | Centimeters in regions with the metric system, otherwise inches |
+| Accepted values | 5 to 500 inches, or 13 to 1270 centimeters |
+| Validity | Narabe saves the value for the display, and prefers it to the reported size |
+
+To use the reported size again, click the button with the diagonal, and click **Reset**.
 
 ## Arrange the displays
 
@@ -401,7 +418,9 @@ To change the displays without a question, use a desk.
 | Text | Cause and solution |
 | --- | --- |
 | **No display is connected. Connect one to arrange it.** | macOS reports no display. Connect a display. |
-| **This display does not report its physical size, so Narabe cannot show a text in its real size.** | A projector or a television is a possible cause. You can still select a size. The text also appears if the display with the panel has no size. |
+| **This display does not report its physical size, so Narabe cannot show a text in its real size.** | A projector or a television is a possible cause. Click **Enter size…**, and [enter the size](#enter-the-size-of-a-display). |
+| **The display with the panel does not report its physical size. Select it, and enter its size.** | Narabe needs the size of both displays for a sample. [Enter the size](#enter-the-size-of-a-display) of the display with the panel. |
+| **Enter a number from … to ….** | The text is not a number, or no display has the size. Correct the number. |
 | **Reading the brightness…** | Wait until the display answers |
 | **The display does not report its brightness. Use the buttons on it.** | The display does not answer any more. Open the panel again, or use the buttons on the display. |
 | **The display rejected the change. Use the buttons on it.** | The display did not accept the brightness. Try again, or use the buttons on the display. |
@@ -499,6 +518,7 @@ These shortcuts work in the panel while the named part has the focus:
 | Brightness | <kbd>←</kbd> <kbd>→</kbd> | Change the brightness by one sixteenth |
 | Brightness | <kbd>Home</kbd> <kbd>End</kbd> | Select 0% or 100% |
 | Name of a new desk | <kbd>Return</kbd> | Save the desk |
+| Diagonal of a display | <kbd>Return</kbd> | Save the size |
 
 This shortcut works in the settings:
 

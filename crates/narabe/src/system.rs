@@ -3,7 +3,7 @@
 //! The tests replace them, because a test must not change the displays of the
 //! user.
 
-use narabe_core::{Display, Layout};
+use narabe_core::{Display, Layout, LengthUnit};
 use narabe_macos::{
     BrightnessControl, BrightnessMethod, Error, HotKeyError, HotKeys, Lifetime, Shortcut,
 };
@@ -22,6 +22,8 @@ pub trait System {
     /// Restores the arrangement that macOS keeps after the app quits. macOS reports
     /// no result.
     fn restore_permanent_arrangement(&self);
+    /// Returns the unit for the diagonal of a display in the region of the user.
+    fn length_unit(&self) -> LengthUnit;
 }
 
 /// Changes the brightness of one display. The worker thread owns the values.
@@ -58,6 +60,14 @@ impl System for ThisMac {
 
     fn restore_permanent_arrangement(&self) {
         narabe_macos::restore_permanent_arrangement();
+    }
+
+    fn length_unit(&self) -> LengthUnit {
+        if narabe_macos::uses_metric_system() {
+            LengthUnit::Centimeters
+        } else {
+            LengthUnit::Inches
+        }
     }
 }
 

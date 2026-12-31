@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use gpui::{App, Global};
-use narabe_core::{Desk, DisplayKey, Layout};
+use narabe_core::{Desk, Diagonal, DisplayKey, Layout};
 use narabe_macos::{Shortcut, read_text, write_text};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -71,6 +71,8 @@ pub struct Settings {
     /// The last name that each display reported. A display that mirrors another
     /// display does not report its name.
     pub model_names: BTreeMap<DisplayKey, String>,
+    /// The sizes that the user entered. They replace the reported sizes.
+    pub diagonals: BTreeMap<DisplayKey, Diagonal>,
     /// The shortcuts of the commands. A command without an entry has none.
     pub shortcuts: BTreeMap<Command, String>,
     /// Whether the app explained its icon.
@@ -84,6 +86,7 @@ impl Default for Settings {
             desks: Vec::new(),
             display_names: BTreeMap::new(),
             model_names: BTreeMap::new(),
+            diagonals: BTreeMap::new(),
             shortcuts: BTreeMap::new(),
             knows_icon: false,
         }
@@ -138,6 +141,7 @@ impl Settings {
             desks: reader.list("desks", read_desk),
             display_names: reader.map("display_names"),
             model_names: reader.map("model_names"),
+            diagonals: reader.map("diagonals"),
             shortcuts: reader.map("shortcuts"),
             knows_icon: reader.value("knows_icon").unwrap_or(default.knows_icon),
         };
@@ -258,7 +262,10 @@ impl Reader {
     }
 
     /// Returns the readable entries of an object.
-    fn map<K: DeserializeOwned + Ord>(&mut self, name: &str) -> BTreeMap<K, String> {
+    fn map<K: DeserializeOwned + Ord, V: DeserializeOwned>(
+        &mut self,
+        name: &str,
+    ) -> BTreeMap<K, V> {
         let entries: Map<String, Value> = self.value(name).unwrap_or_default();
         entries
             .into_iter()
@@ -397,6 +404,7 @@ mod tests {
         let mut settings = fixtures::settings();
         settings.asks_before_keeping = false;
         settings.model_names = settings.display_names.clone();
+        settings.diagonals = [(fixtures::key(fixtures::LEFT), Diagonal::new(686.).unwrap())].into();
         settings.desks[0].brightness = vec![
             DisplayBrightness {
                 key: fixtures::key(fixtures::LEFT),
@@ -474,6 +482,18 @@ mod tests {
         expected.shortcuts.remove(&Command::LargerText);
         let settings = restore_changed(|value| value["shortcuts"]["LargerText"] = json!(4));
         assert_eq!(settings, expected);
+    }
+
+    #[test]
+    fn an_impossible_diagonal_is_unreadable() {
+        for value in [json!(0), json!(-686), json!(1e9), json!("686")] {
+            let mut expected = full_settings();
+            expected.diagonals.clear();
+            let settings = restore_changed(|settings| {
+                settings["diagonals"][fixtures::LEFT] = value;
+            });
+            assert_eq!(settings, expected);
+        }
     }
 
     #[test]

@@ -10,8 +10,8 @@ use std::{
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Entity};
 use narabe_core::{
-    Desk, DesktopSize, Display, DisplayKey, Layout, Mode, ModeKey, PhysicalSize, Placement, Point,
-    RefreshRate,
+    Desk, DesktopSize, Display, DisplayKey, Layout, LengthUnit, Mode, ModeKey, PhysicalSize,
+    Placement, Point, RefreshRate,
 };
 use narabe_macos::{BrightnessMethod, Error, Lifetime};
 
@@ -48,6 +48,8 @@ pub struct MacState {
     pub restorations: usize,
     /// Whether these calls have an effect.
     pub can_restore: bool,
+    /// The unit in the region of the user.
+    pub length_unit: LengthUnit,
 }
 
 /// A handle to the fake Mac. All copies share one state.
@@ -102,6 +104,10 @@ impl System for FakeMac {
             state.apply(&permanent);
         }
     }
+
+    fn length_unit(&self) -> LengthUnit {
+        self.state.borrow().length_unit
+    }
 }
 
 impl MacState {
@@ -134,6 +140,7 @@ impl FakeMac {
                 adjustment: None,
                 restorations: 0,
                 can_restore: true,
+                length_unit: LengthUnit::Inches,
             })),
             commands: Rc::default(),
         }

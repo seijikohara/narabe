@@ -40,6 +40,7 @@ The example `screenshots` renders more states if you add `--all` after the direc
 | --- | --- |
 | `crates/narabe_core` | The rules for the displays, without `unsafe` code and without calls to macOS |
 | `crates/narabe_core/src/display.rs`, `sizes.rs` | A display with its modes, the recommended sizes, and the sizes with equal texts |
+| `crates/narabe_core/src/diagonal.rs` | The size of a display that the user enters |
 | `crates/narabe_core/src/layout.rs` | The arrangement. Each change keeps the rules of macOS for the positions. |
 | `crates/narabe_core/src/desk.rs`, `names.rs` | The saved arrangements, and the names of the displays |
 | `crates/narabe_core/src/trial.rs` | The steps from a new arrangement to the answer of the user, or back to the earlier arrangement |

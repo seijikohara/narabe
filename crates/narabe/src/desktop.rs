@@ -9,9 +9,9 @@ use std::{
 use futures_channel::mpsc;
 use gpui::{App, Context, Entity, EventEmitter, Global, Task};
 use narabe_core::{
-    Action, Desk, DesktopSize, Display, DisplayBrightness, DisplayKey, DisplayName, Layout,
-    ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for, labels,
-    match_text_sizes,
+    Action, Desk, DesktopSize, Diagonal, Display, DisplayBrightness, DisplayKey, DisplayName,
+    Layout, LengthUnit, ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for,
+    labels, match_text_sizes,
 };
 use narabe_macos::{BrightnessMethod, Error, Lifetime, pointer_display};
 
@@ -270,6 +270,31 @@ impl Desktop {
         let mut layout = self.layout();
         layout.set_mode(key, mode);
         self.change(layout, cx);
+    }
+
+    /// Returns the unit for the diagonal of a display.
+    pub fn length_unit(&self) -> LengthUnit {
+        self.system.length_unit()
+    }
+
+    /// Replaces the size that a display reports. `None` restores the reported size.
+    pub fn set_diagonal(
+        &mut self,
+        key: &DisplayKey,
+        diagonal: Option<Diagonal>,
+        cx: &mut Context<Self>,
+    ) {
+        settings::change(cx, |settings| match diagonal {
+            Some(diagonal) => {
+                settings.diagonals.insert(key.clone(), diagonal);
+            }
+            None => {
+                settings.diagonals.remove(key);
+            }
+        });
+        if !self.read_displays(cx) {
+            refresh_later(cx);
+        }
     }
 
     /// Makes texts as large on each display as on the reference display.
@@ -828,7 +853,7 @@ fn refresh_later(cx: &mut Context<Desktop>) {
 }
 
 /// Reads the displays, and remembers their names for the time in which macOS does
-/// not report them.
+/// not report them. A size that the user entered replaces the reported size.
 fn named_displays(system: &dyn System, cx: &mut App) -> Result<Vec<Display>, Error> {
     let mut displays = system.displays()?;
     settings::change(cx, |settings| {
@@ -836,7 +861,13 @@ fn named_displays(system: &dyn System, cx: &mut App) -> Result<Vec<Display>, Err
         let names = named.map(|display| (display.key.clone(), display.name.clone()));
         settings.model_names.extend(names);
     });
-    complete_names(&mut displays, &cx.global::<Settings>().model_names);
+    let settings = cx.global::<Settings>();
+    complete_names(&mut displays, &settings.model_names);
+    for display in &mut displays {
+        if let Some(diagonal) = settings.diagonals.get(&display.key) {
+            display.set_diagonal(*diagonal);
+        }
+    }
     Ok(displays)
 }
 

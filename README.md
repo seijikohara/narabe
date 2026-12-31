@@ -145,7 +145,7 @@ A closed panel needs no timer. Narabe then waits until macOS reports a change of
 ### Text sizes and arrangement
 
 - **Closest size:** Narabe selects only sizes that macOS offers. The texts on two displays can therefore still differ a little.
-- **Physical size:** Some televisions and projectors do not report their size. Narabe then shows no sample and cannot match their texts. It cannot recognize every wrong size.
+- **Physical size:** Some televisions and projectors do not report their size, or report a wrong one. Narabe shows a sample and matches the texts after you [enter the size](docs/guide.md#enter-the-size-of-a-display).
 - **Touching displays:** Each display must touch another one, because macOS allows no gaps.
 - **Not included:** Narabe does not rotate or disconnect displays, switch HDR, or create virtual displays.
 

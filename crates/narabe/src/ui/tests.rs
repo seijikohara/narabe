@@ -7,7 +7,9 @@ use gpui::{
     App, Context, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, Point, Render,
     Size, TestAppContext, VisualTestContext, Window, point, px,
 };
-use narabe_core::{Display, DisplayBrightness, DisplayKey, Layout, RefreshRate, TRIAL_TIME};
+use narabe_core::{
+    Display, DisplayBrightness, DisplayKey, Layout, LengthUnit, RefreshRate, TRIAL_TIME,
+};
 use narabe_macos::{Error, Lifetime, LoginItemStatus};
 
 use crate::{
@@ -375,16 +377,105 @@ fn the_button_explains_why_the_texts_cannot_match(cx: &mut TestAppContext) {
         hint(&[], cx),
         "Makes texts on the other displays as large as on Left"
     );
-    assert_eq!(hint(&[LEFT], cx), "Left does not report its physical size");
+    assert_eq!(
+        hint(&[LEFT], cx),
+        "Left does not report its physical size. Click Enter size"
+    );
     assert_eq!(
         hint(&[RIGHT, BUILT_IN], cx),
-        "The other displays do not report their physical size"
+        "The other displays do not report their physical size. Select one, and click Enter size"
     );
     // The other external display already has the closest size.
     assert_eq!(
         hint(&[BUILT_IN], cx),
         "The other displays already have the closest size"
     );
+}
+
+/// Opens the panel while the left display does not report its size.
+fn open_panel_with_projector(
+    cx: &mut TestAppContext,
+) -> (Fixture, Entity<Panel>, &mut VisualTestContext) {
+    let mut displays = fixtures::displays();
+    displays[0].physical_size = None;
+    let fixture = Fixture::new(displays, fixtures::settings(), cx);
+    let (panel, cx) = open(panel::SIZE, cx, Panel::new);
+    (fixture, panel, cx)
+}
+
+fn diagonal(fixture: &Fixture, name: &str, cx: &VisualTestContext) -> Option<String> {
+    fixture.desktop.read_with(cx, |desktop, _| {
+        let diagonal = desktop.display(&key(name)).unwrap().diagonal()?;
+        Some(LengthUnit::Inches.number(diagonal))
+    })
+}
+
+#[gpui::test]
+fn the_user_enters_the_size_of_a_projector(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel_with_projector(cx);
+    click("Match text sizes", cx);
+    assert_eq!(fixture.requests(), [], "the button is disabled");
+    click("Enter size…", cx);
+    // Values that no display has stay in the field.
+    for text in ["0", "900"] {
+        cx.simulate_keystrokes("cmd-a");
+        cx.simulate_input(text);
+        assert!(cx.debug_bounds("size problem").is_some(), "{text}");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(diagonal(&fixture, LEFT, cx), None, "{text}");
+    }
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("27");
+    assert!(cx.debug_bounds("size problem").is_none());
+    assert!(cx.debug_bounds("Reset").is_none(), "nothing to reset");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(diagonal(&fixture, LEFT, cx).as_deref(), Some("27.0"));
+    click("Match text sizes", cx);
+    assert_eq!(width(&fixture.trial(), BUILT_IN), 1_024);
+
+    // The value survives another report of macOS.
+    fixture.desktop.update(cx, Desktop::refresh);
+    assert_eq!(diagonal(&fixture, LEFT, cx).as_deref(), Some("27.0"));
+}
+
+#[gpui::test]
+fn an_entered_size_replaces_the_reported_one(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    assert_eq!(diagonal(&fixture, LEFT, cx).as_deref(), Some("27.1"));
+    click("Diagonal 27.1 in", cx);
+    // The field contains the current value, and typing replaces it.
+    cx.simulate_input("32");
+    click("Save", cx);
+    assert_eq!(diagonal(&fixture, LEFT, cx).as_deref(), Some("32.0"));
+    assert_eq!(diagonal(&fixture, RIGHT, cx).as_deref(), Some("27.1"));
+
+    click("Diagonal 32.0 in", cx);
+    cx.simulate_keystrokes("escape");
+    assert!(cx.debug_bounds("Diagonal 32.0 in").is_some());
+    click("Diagonal 32.0 in", cx);
+    click("Reset", cx);
+    assert_eq!(diagonal(&fixture, LEFT, cx).as_deref(), Some("27.1"));
+    assert!(settings(cx).diagonals.is_empty());
+}
+
+#[gpui::test]
+fn the_field_for_the_size_belongs_to_one_display(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    fixture.mac.state.borrow_mut().length_unit = LengthUnit::Centimeters;
+    click("Diagonal 27.1 in", cx);
+    click("display 2", cx);
+    assert!(cx.debug_bounds("Save").is_none());
+    // The unit follows the region of the user.
+    click("Diagonal 68.8 cm", cx);
+    cx.simulate_input("80");
+    // The display disconnects while the user types.
+    let mut displays = fixtures::displays();
+    displays.remove(1);
+    fixture.mac.state.borrow_mut().displays = displays;
+    fixture.desktop.update(cx, Desktop::refresh);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("Save").is_none());
+    assert!(settings(cx).diagonals.is_empty());
 }
 
 #[gpui::test]
@@ -502,7 +593,8 @@ fn the_slider_changes_the_brightness(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keyboard_changes_the_brightness(cx: &mut TestAppContext) {
     let (fixture, _, cx) = open_panel(cx);
-    cx.simulate_keystrokes("tab tab tab tab tab tab tab home right");
+    // The button for the size of the display is in front of the slider.
+    cx.simulate_keystrokes("tab tab tab tab tab tab tab tab home right");
     let levels: Vec<_> = fixture
         .brightness_changes()
         .into_iter()
