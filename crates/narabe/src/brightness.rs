@@ -299,6 +299,8 @@ fn run<D: Dimmer>(
                 let mut displays = displays.iter();
                 displays.any(|display| display.key == *key && display.id == control.display.id)
             });
+            // A new control can restore an image, which also darkens the others again.
+            D::disconnect_images(&displays);
             for display in displays {
                 controls
                     .entry(display.key.clone())
@@ -389,9 +391,12 @@ fn restore(key: &DisplayKey, dimmer: &mut impl Dimmer) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+    use std::{
+        cell::RefCell,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
     };
 
     use futures_channel::mpsc::{UnboundedReceiver, unbounded};
@@ -444,6 +449,11 @@ mod tests {
         }
     }
 
+    thread_local! {
+        /// The identifiers that the thread reported before the last connection.
+        static CONNECTED: RefCell<Vec<u32>> = RefCell::default();
+    }
+
     impl Dimmer for FakeDimmer {
         fn method(&self) -> BrightnessMethod {
             self.method
@@ -472,6 +482,11 @@ mod tests {
 
         fn restore_image(&self) {
             self.restorations.fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn disconnect_images(connected: &[Display]) {
+            let identifiers = connected.iter().map(|display| display.id);
+            CONNECTED.set(identifiers.collect());
         }
 
         fn needs_reset(&self) -> bool {
@@ -634,6 +649,26 @@ mod tests {
         worker.read();
         next_reading(&mut readings);
         assert_eq!(*log.lock().unwrap(), [0.8, 0.8]);
+    }
+
+    #[test]
+    fn the_images_lose_old_identifiers_before_a_new_control() {
+        let mut displays = fixtures::displays();
+        let (sender, _readings) = unbounded();
+        let (commands, receiver) = channel();
+        let worker = Worker::from(commands);
+        worker.connect(displays.clone());
+        displays.remove(0);
+        displays[0].id = 9;
+        let expected: Vec<_> = displays.iter().map(|display| display.id).collect();
+        worker.connect(displays);
+        drop(worker);
+        let connect = |_: &Display| {
+            assert_eq!(CONNECTED.with_borrow(Clone::clone), expected);
+            FakeDimmer::default()
+        };
+        run(&connect, &receiver, &sender, Times::default());
+        assert_eq!(CONNECTED.take(), expected);
     }
 
     /// Connects a display, and then reads its brightness twice. Each search for the

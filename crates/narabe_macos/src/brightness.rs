@@ -158,6 +158,19 @@ impl BrightnessControl {
         restore_light(&ThisMac, &mut darkened_displays(), &self.key);
     }
 
+    /// Forgets the identifiers of the displays that are not connected any more. macOS
+    /// can give the identifier of a dark display to another one, whose image must not
+    /// become dark. The displays keep the results of [`Self::level`].
+    ///
+    /// Call the function with all connected displays after each change of them, and
+    /// before the other functions.
+    pub fn disconnect_images(connected: &[Display]) {
+        disconnect(&mut darkened_displays(), |key, id| {
+            let mut connected = connected.iter();
+            connected.any(|display| display.key == *key && display.id == id)
+        });
+    }
+
     /// Returns whether an image that the app darkened has another table now, or
     /// possibly another color profile. Then call [`Self::reset_images`].
     ///
@@ -381,7 +394,9 @@ impl Light for ThisMac {
 /// A display whose image the app darkens.
 #[derive(Clone, Debug, PartialEq)]
 struct Darkened {
-    display: CGDirectDisplayID,
+    /// `None` means that the display is not connected. Another display can have the
+    /// earlier identifier now.
+    display: Option<CGDirectDisplayID>,
     level: f32,
     /// The table of the image before the app darkened it.
     original: Table,
@@ -402,6 +417,11 @@ enum Profile {
 }
 
 impl Darkened {
+    /// Returns the current table of the display.
+    fn current_table(&self, mac: &impl Light) -> Option<Table> {
+        self.display.and_then(|display| mac.table(display))
+    }
+
     /// Returns the table with less light. The colors keep their relation, so the
     /// correction of the color profile stays.
     fn table(&self) -> Table {
@@ -420,7 +440,7 @@ impl Darkened {
         let is_unknown =
             |table: &Table| !self.has_set(table) && !is_same_table(table, &self.original);
         match self.profile {
-            Profile::Known if mac.table(self.display).as_ref().is_some_and(is_unknown) => {
+            Profile::Known if self.current_table(mac).as_ref().is_some_and(is_unknown) => {
                 Profile::Unread
             }
             Profile::Known | Profile::Restored => Profile::Known,
@@ -443,6 +463,17 @@ fn darkened_displays() -> MutexGuard<'static, DarkenedDisplays> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Removes the identifier of each display that is not connected with it. The display
+/// keeps its brightness for its return.
+fn disconnect(
+    displays: &mut DarkenedDisplays,
+    is_connected: impl Fn(&DisplayKey, CGDirectDisplayID) -> bool,
+) {
+    for (key, darkened) in displays {
+        darkened.display = darkened.display.filter(|id| is_connected(key, *id));
+    }
+}
+
 /// Darkens the image of a display. The brightness 1 restores the image. Returns
 /// whether macOS accepted the change.
 fn set_light(
@@ -457,7 +488,7 @@ fn set_light(
         return true;
     }
     let (original, profile) = match displays.get(key) {
-        Some(known) if known.display == display => (
+        Some(known) if known.display == Some(display) => (
             Some(known.original.clone()),
             known.profile_after_change(mac),
         ),
@@ -473,7 +504,7 @@ fn set_light(
         return false;
     };
     let darkened = Darkened {
-        display,
+        display: Some(display),
         level,
         original,
         profile,
@@ -501,7 +532,8 @@ fn original_table(
 /// disconnected display has no table.
 fn needs_reset(mac: &impl Light, displays: &DarkenedDisplays) -> bool {
     displays.values().any(|darkened| {
-        mac.table(darkened.display)
+        darkened
+            .current_table(mac)
             .is_some_and(|table| darkened.profile == Profile::Unread || !darkened.has_set(&table))
     })
 }
@@ -517,7 +549,10 @@ fn reset_light(mac: &impl Light, displays: &mut DarkenedDisplays) {
     mac.restore_all();
     for darkened in displays.values_mut() {
         // A disconnected display has no table.
-        if let Some(original) = original_table(mac, darkened.display, Some(darkened)) {
+        let original = darkened
+            .display
+            .and_then(|display| original_table(mac, display, Some(darkened)));
+        if let Some(original) = original {
             darkened.original = original;
             darkened.profile = Profile::Restored;
         }
@@ -542,7 +577,10 @@ fn restore_images(mac: &impl Light, displays: &mut DarkenedDisplays) {
     }
     mac.restore_all();
     for (key, darkened) in displays {
-        if !mac.set_table(darkened.display, &darkened.table()) {
+        let Some(display) = darkened.display else {
+            continue;
+        };
+        if !mac.set_table(display, &darkened.table()) {
             log::warn!("Cannot darken the image of {} again", key.0);
         }
     }
@@ -864,6 +902,51 @@ mod tests {
         assert!(set_light(&mac, &mut displays, 9, &key("A"), 0.5));
         let light = value_of(0.5, MINIMUM_LIGHT);
         assert_eq!(mac.light(9), [light, light, 0.6 * light]);
+    }
+
+    /// Darkens the image of the display A. Then replaces the display with the display
+    /// B, which gets the same identifier.
+    fn replace_dark_display() -> (FakeMac, DarkenedDisplays) {
+        let mac = FakeMac::new();
+        let mut displays = DarkenedDisplays::new();
+        assert!(set_light(&mac, &mut displays, 2, &key("A"), 0.5));
+        mac.set_profile(2, table(1.));
+        disconnect(&mut displays, |name, _| *name != key("A"));
+        reset_light(&mac, &mut displays);
+        (mac, displays)
+    }
+
+    #[test]
+    fn a_reused_identifier_does_not_change_the_original_table() {
+        let (mac, mut displays) = replace_dark_display();
+        assert!(set_light(&mac, &mut displays, 2, &key("B"), 0.5));
+        assert_eq!(displays[&key("B")].original, table(1.));
+        assert_eq!(mac.light(2), [value_of(0.5, MINIMUM_LIGHT); 3]);
+        assert!(!needs_reset(&mac, &displays));
+    }
+
+    #[test]
+    fn a_display_with_a_reused_identifier_returns_to_the_full_brightness() {
+        let (mac, mut displays) = replace_dark_display();
+        assert!(set_light(&mac, &mut displays, 2, &key("B"), 0.5));
+        assert!(set_light(&mac, &mut displays, 2, &key("B"), 1.));
+        assert_eq!(mac.table(2), Some(table(1.)));
+    }
+
+    #[test]
+    fn the_dimming_of_a_display_does_not_darken_a_reused_identifier() {
+        let (mac, mut displays) = replace_dark_display();
+        assert!(set_light(&mac, &mut displays, 1, &key("C"), 0.5));
+        assert_eq!(mac.table(2), Some(table(1.)));
+        // The display A keeps its brightness for its return.
+        assert_eq!(displays[&key("A")].level, 0.5);
+        mac.set_profile(7, table(0.6));
+        disconnect(&mut displays, |name, id| {
+            [(key("A"), 7), (key("C"), 1)].contains(&(name.clone(), id))
+        });
+        assert!(set_light(&mac, &mut displays, 7, &key("A"), 0.5));
+        let light = value_of(0.5, MINIMUM_LIGHT);
+        assert_eq!(mac.light(7), [light, light, 0.6 * light]);
     }
 
     #[test]
