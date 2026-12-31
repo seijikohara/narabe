@@ -340,10 +340,11 @@ The page shows a note below a shortcut in these cases:
 
 | Note | Cause and solution |
 | --- | --- |
-| **macOS uses … for …. Choose other keys.** | macOS has the same shortcut after its installation. Set another one. |
+| **macOS uses ….** | The same shortcut is active in the System Settings. Set another one, or change the shortcut of macOS in **System Settings > Keyboard > Keyboard Shortcuts**. |
 | **… has no shortcut now, because it had ….** | Another command or desk had the shortcut. It lost the shortcut. |
 
-Narabe compares the shortcut with a fixed list. It does not find the shortcuts that you changed in the System Settings.
+Narabe reads the active shortcuts of macOS when you open the settings, and again when you return to the window.
+macOS does not report the shortcuts of the Apple menu, so the page shows no note for them. For example, <kbd>⌃⌘Q</kbd> locks the screen.
 
 > [!NOTE]
 > The shortcuts in the menus of Narabe work first, also while you record a shortcut.

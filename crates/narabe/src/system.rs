@@ -24,6 +24,8 @@ pub trait System {
     fn restore_permanent_arrangement(&self);
     /// Returns the unit for the diagonal of a display in the region of the user.
     fn length_unit(&self) -> LengthUnit;
+    /// Returns the active shortcuts from the System Settings.
+    fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error>;
 }
 
 /// Changes the brightness of one display. The worker thread owns the values.
@@ -71,6 +73,10 @@ impl System for ThisMac {
         } else {
             LengthUnit::Inches
         }
+    }
+
+    fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
+        narabe_macos::system_shortcuts()
     }
 }
 

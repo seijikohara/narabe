@@ -7,7 +7,7 @@ use gpui::{
     Subscription, Window, div, prelude::*, px, size,
 };
 use narabe_core::Desk;
-use narabe_macos::{LoginItemStatus, Shortcut};
+use narabe_macos::{Error, LoginItemStatus, Shortcut};
 
 use crate::{
     actions::{CloseWindow, OpenWebsite},
@@ -15,7 +15,7 @@ use crate::{
     desktop::Desktop,
     login_item::{self, LoginItem, MainApp},
     menu_bar,
-    settings::{Command, Settings, ShortcutTarget, change, system_use},
+    settings::{Command, Settings, ShortcutTarget, change, standard_use},
     theme::{ActiveTheme as _, Theme, follow_appearance},
     ui::{
         components::{
@@ -65,6 +65,8 @@ pub struct Preferences {
     /// The command or the desk that got a shortcut of another one, and the
     /// explanation.
     replacement: Option<(ShortcutTarget, SharedString)>,
+    /// The active shortcuts of macOS when the window last read them.
+    system_shortcuts: Result<Vec<Shortcut>, Error>,
     /// The fields with the names of the desks.
     names: BTreeMap<u32, Entity<TextInput>>,
     /// The desk that the user deletes after another click.
@@ -92,6 +94,7 @@ impl Preferences {
             tab: Tab::General,
             recording: None,
             replacement: None,
+            system_shortcuts: Desktop::shared(cx).read(cx).system_shortcuts(),
             names: BTreeMap::new(),
             deleting: None,
             login_status: MainApp.status(),
@@ -104,6 +107,7 @@ impl Preferences {
                 cx.observe_window_activation(window, |this, window, cx| {
                     if window.is_window_active() {
                         this.update_login_status(cx);
+                        this.update_system_shortcuts(cx);
                     } else {
                         // The shortcuts must work in the other apps.
                         this.stop_recording(cx);
@@ -197,6 +201,31 @@ impl Preferences {
     pub(super) fn update_login_status(&mut self, cx: &mut Context<Self>) {
         self.login_status = self.login_item.status();
         cx.notify();
+    }
+
+    /// Reads the shortcuts of macOS again. The user can change them in the System
+    /// Settings.
+    pub(super) fn update_system_shortcuts(&mut self, cx: &mut Context<Self>) {
+        self.system_shortcuts = Desktop::shared(cx).read(cx).system_shortcuts();
+        cx.notify();
+    }
+
+    /// Explains that macOS uses a shortcut, and where the user can change it.
+    pub(super) fn conflict(&self, shortcut: Shortcut) -> Option<String> {
+        let is_used = self
+            .system_shortcuts
+            .as_ref()
+            .is_ok_and(|shortcuts| shortcuts.contains(&shortcut));
+        is_used.then(|| {
+            let effect = standard_use(shortcut)
+                .map(|effect| format!(", by default for {effect}"))
+                .unwrap_or_default();
+            format!(
+                "macOS uses {}{effect}. Choose other keys, or change the shortcut in System \
+                 Settings > Keyboard > Keyboard Shortcuts.",
+                shortcut.label()
+            )
+        })
     }
 
     fn change_login_item(&mut self, is_enabled: bool, cx: &mut Context<Self>) {
@@ -341,6 +370,12 @@ impl Preferences {
                 )
                 .pt_4(),
             )
+            .children(self.system_shortcuts.as_ref().err().map(|error| {
+                let text = format!("{error}. Narabe cannot find shortcuts that macOS also uses.");
+                note(text, theme)
+                    .debug_selector(|| "unknown shortcuts".to_owned())
+                    .text_color(theme.critical)
+            }))
     }
 
     fn shortcut_row(
@@ -360,13 +395,7 @@ impl Preferences {
         };
         let has_value = is_recording || shortcut.is_some();
         let conflict = shortcut
-            .and_then(|shortcut| {
-                let effect = system_use(shortcut)?;
-                Some(format!(
-                    "macOS uses {} for {effect}. Choose other keys.",
-                    shortcut.label()
-                ))
-            })
+            .and_then(|shortcut| self.conflict(shortcut))
             .filter(|_| !is_recording);
         let replacement = self
             .replacement
@@ -406,7 +435,11 @@ impl Preferences {
                     .child(div().min_w_0().truncate().child(label))
                     .child(field),
             )
-            .children(conflict.map(|text| note(text, theme).text_color(theme.critical)))
+            .children(conflict.map(|text| {
+                note(text, theme)
+                    .debug_selector(|| "conflict".to_owned())
+                    .text_color(theme.critical)
+            }))
             .children(replacement.map(|text| note(text, theme)))
     }
 

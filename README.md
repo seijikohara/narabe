@@ -164,7 +164,7 @@ A closed panel needs no timer. Narabe then waits until macOS reports a change of
 - **Same displays:** You can apply a desk only while exactly its displays are connected. A MacBook with a closed lid is another combination.
 - **Short gaps:** If the same displays return within 10 seconds, they keep the arrangement that they had. Narabe does not apply their desk.
 - **Start of the app:** Narabe applies a desk automatically only when the connected displays change while it runs. It applies no desk at its own start.
-- **Shortcuts of macOS:** Narabe compares a new shortcut with a fixed list of the usual shortcuts of macOS. It does not know the shortcuts that you changed in the System Settings.
+- **Shortcuts of macOS:** Narabe compares a shortcut with the active shortcuts in the System Settings. macOS does not report the shortcuts of the Apple menu, for example <kbd>⌃⌘Q</kbd> for the lock screen.
 - **Shortcuts of Narabe:** Shortcuts in its own menus work first, also while you record a new one. For example, <kbd>⌘Q</kbd> then quits Narabe.
 
 ## Prior art

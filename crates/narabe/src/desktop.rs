@@ -13,7 +13,7 @@ use narabe_core::{
     Layout, LengthUnit, ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for,
     labels, match_text_sizes,
 };
-use narabe_macos::{BrightnessMethod, Error, Lifetime, pointer_display};
+use narabe_macos::{BrightnessMethod, Error, Lifetime, Shortcut, pointer_display};
 
 use crate::{
     brightness::{LastChange, Reading, Worker},
@@ -305,6 +305,11 @@ impl Desktop {
     /// Returns the unit for the diagonal of a display.
     pub fn length_unit(&self) -> LengthUnit {
         self.system.length_unit()
+    }
+
+    /// Returns the active shortcuts of macOS.
+    pub fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
+        self.system.system_shortcuts()
     }
 
     /// Replaces the size that a display reports. `None` restores the reported size.

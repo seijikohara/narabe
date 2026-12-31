@@ -14,6 +14,7 @@ mod login_item;
 mod private;
 mod status_item;
 mod system;
+mod system_shortcuts;
 mod window;
 
 pub use arrangement::{Lifetime, arrange, restore_permanent_arrangement};
@@ -27,4 +28,5 @@ pub use login_item::{
 };
 pub use status_item::{ItemPosition, StatusItem, StatusItemEvent};
 pub use system::{show_earlier_instance, uses_metric_system};
+pub use system_shortcuts::system_shortcuts;
 pub use window::{NativeWindow, free_closed_windows, pointer_display};

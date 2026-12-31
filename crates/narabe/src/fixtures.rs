@@ -13,7 +13,7 @@ use narabe_core::{
     Desk, DesktopSize, Display, DisplayKey, Layout, LengthUnit, Mode, ModeKey, PhysicalSize,
     Placement, Point, RefreshRate,
 };
-use narabe_macos::{BrightnessMethod, Error, Lifetime};
+use narabe_macos::{BrightnessMethod, Error, Lifetime, Shortcut};
 
 use crate::{
     brightness::{Command, LastChange, Reading, Worker},
@@ -50,6 +50,8 @@ pub struct MacState {
     pub can_restore: bool,
     /// The unit in the region of the user.
     pub length_unit: LengthUnit,
+    /// The active shortcuts from the System Settings.
+    pub system_shortcuts: Result<Vec<Shortcut>, Error>,
 }
 
 /// A handle to the fake Mac. All copies share one state.
@@ -108,6 +110,10 @@ impl System for FakeMac {
     fn length_unit(&self) -> LengthUnit {
         self.state.borrow().length_unit
     }
+
+    fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
+        self.state.borrow().system_shortcuts.clone()
+    }
 }
 
 impl MacState {
@@ -141,6 +147,7 @@ impl FakeMac {
                 restorations: 0,
                 can_restore: true,
                 length_unit: LengthUnit::Inches,
+                system_shortcuts: Ok(Vec::new()),
             })),
             commands: Rc::default(),
         }

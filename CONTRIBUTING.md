@@ -51,12 +51,13 @@ The example `screenshots` renders more states if you add `--all` after the direc
 | `crates/narabe_macos/src/displays.rs`, `arrangement.rs` | Reads the displays, reports their changes, each wake-up, and each new color profile, and applies an arrangement |
 | `crates/narabe_macos/src/brightness.rs` | Selects one of the three methods for the brightness of a display, and scales the table of the color profile for the dimming by software |
 | `crates/narabe_macos/src/av_service.rs`, `private.rs` | The connection to an external display, and the functions of macOS without a public interface |
-| `crates/narabe_macos/src/hotkey.rs`, `status_item.rs`, `login_item.rs` | The shortcuts, the icon in the menu bar, and the login item |
+| `crates/narabe_macos/src/hotkey.rs`, `system_shortcuts.rs` | The shortcuts of the app, and the active shortcuts of macOS |
+| `crates/narabe_macos/src/status_item.rs`, `login_item.rs` | The icon in the menu bar, and the login item |
 | `crates/narabe` | The app |
 | `crates/narabe/src/desktop.rs` | The state of the app. It changes the displays, and passes the time and the results of macOS to the trial. |
 | `crates/narabe/src/brightness.rs` | The thread that talks to the displays about their brightness, and checks each change over the cable |
 | `crates/narabe/src/system.rs` | The interface between the app and `narabe_macos`. The tests replace it. |
-| `crates/narabe/src/settings.rs` | The settings and the desks in the user defaults, and the list of the shortcuts of macOS |
+| `crates/narabe/src/settings.rs` | The settings and the desks in the user defaults, and the names for the shortcuts of macOS |
 | `crates/narabe/src/ui/panel` | The panel below the icon in the menu bar |
 | `crates/narabe/src/ui/preferences.rs` | The pages of the settings |
 | `crates/narabe/src/ui/confirmation.rs`, `identify.rs`, `toast.rs` | The question after a change, the numbers on the displays, and the messages |

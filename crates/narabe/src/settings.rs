@@ -349,10 +349,9 @@ fn read_desk(value: Value) -> serde_json::Result<(Desk, bool)> {
     Ok((desk, reader.is_complete))
 }
 
-/// The shortcuts that macOS uses after its installation, and their effects. The
-/// list contains only keys that the user can record. For example, `⌘Q` quits the
-/// app before the settings can record it.
-const SYSTEM_SHORTCUTS: [(&str, &str); 14] = [
+/// The usual effects of the shortcuts of macOS. macOS reports only the keys, so the
+/// app uses the list for the names of the effects.
+const STANDARD_USES: [(&str, &str); 11] = [
     ("⌘Space", "Spotlight"),
     ("⌥⌘Space", "the search in the Finder"),
     ("⌃Space", "the input sources"),
@@ -363,17 +362,13 @@ const SYSTEM_SHORTCUTS: [(&str, &str); 14] = [
     ("⇧⌘5", "screenshots"),
     ("⌃⇧⌘3", "screenshots"),
     ("⌃⇧⌘4", "screenshots"),
-    ("⌃⌘Q", "the lock screen"),
-    ("⇧⌘Q", "the logout"),
-    ("⌥⇧⌘Q", "the logout"),
     ("⌥⌘D", "the Dock"),
 ];
 
-/// Returns what macOS does with a shortcut. The user can change the shortcuts of
-/// macOS, so the app only warns.
-pub fn system_use(shortcut: Shortcut) -> Option<&'static str> {
+/// Returns what macOS does with a shortcut before the user changes it.
+pub fn standard_use(shortcut: Shortcut) -> Option<&'static str> {
     let text = shortcut.to_string();
-    SYSTEM_SHORTCUTS
+    STANDARD_USES
         .iter()
         .find(|(known, _)| *known == text)
         .map(|(_, effect)| *effect)
@@ -595,15 +590,11 @@ mod tests {
 
     #[test]
     fn each_shortcut_of_macos_is_a_shortcut() {
-        for (text, _) in SYSTEM_SHORTCUTS {
+        for (text, _) in STANDARD_USES {
             let shortcut: Shortcut = text.parse().unwrap();
-            assert!(system_use(shortcut).is_some(), "{text}");
+            assert!(standard_use(shortcut).is_some(), "{text}");
         }
-        assert_eq!(system_use("⌃⌥⌘M".parse().unwrap()), None);
-        // The menus of the app use these shortcuts, so the user cannot record them.
-        for text in ["⌘H", "⌘Q"] {
-            assert_eq!(system_use(text.parse().unwrap()), None, "{text}");
-        }
+        assert_eq!(standard_use("⌃⌥⌘M".parse().unwrap()), None);
     }
 
     #[test]

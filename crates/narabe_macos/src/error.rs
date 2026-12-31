@@ -10,8 +10,8 @@ pub enum Error {
     /// The display does not offer the mode any more.
     #[error("The display does not offer the size {0}")]
     NoMode(String),
-    /// Only the main thread can read the displays.
-    #[error("Only the main thread can read the displays")]
+    /// Only the main thread can read the displays and the shortcuts.
+    #[error("Only the main thread can read the displays and the shortcuts")]
     WrongThread,
     /// macOS did not report the displays. This does not mean that no display is
     /// connected.
@@ -23,6 +23,9 @@ pub enum Error {
     /// The display did not answer, or it answered with an error.
     #[error("The display did not accept the brightness")]
     Brightness,
+    /// macOS did not report the shortcuts from the System Settings.
+    #[error("macOS did not report its shortcuts (error {0})")]
+    SystemShortcuts(i32),
     /// The change of the login item failed.
     #[error("The login item did not change: {0}")]
     LoginItem(String),

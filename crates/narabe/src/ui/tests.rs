@@ -1176,6 +1176,57 @@ fn a_new_shortcut_replaces_another_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_settings_show_the_active_shortcuts_of_macos(cx: &mut TestAppContext) {
+    let (fixture, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    let set = |texts: &[&str], cx: &mut VisualTestContext| {
+        let shortcuts = texts.iter().map(|text| text.parse().unwrap()).collect();
+        fixture.mac.state.borrow_mut().system_shortcuts = Ok(shortcuts);
+        preferences.update(cx, |this, cx| this.update_system_shortcuts(cx));
+    };
+    let conflict = |text: &str, cx: &VisualTestContext| {
+        let shortcut = text.parse().unwrap();
+        preferences.read_with(cx, |this, _| this.conflict(shortcut))
+    };
+    // The user turned the shortcut of Spotlight off.
+    set(&["F11", "⇧⌘3"], cx);
+    assert_eq!(conflict("⌘Space", cx), None);
+    assert_eq!(
+        conflict("⇧⌘3", cx).as_deref(),
+        Some(
+            "macOS uses ⇧⌘3, by default for screenshots. Choose other keys, or change the \
+             shortcut in System Settings > Keyboard > Keyboard Shortcuts."
+        )
+    );
+    // The app does not know the use of the other shortcuts.
+    assert_eq!(
+        conflict("F11", cx).as_deref(),
+        Some(
+            "macOS uses F11. Choose other keys, or change the shortcut in System Settings > \
+             Keyboard > Keyboard Shortcuts."
+        )
+    );
+
+    let has_conflict = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.debug_bounds("conflict").is_some()
+    };
+    assert!(!has_conflict(cx));
+    // A command already has the shortcut that the user now gives to macOS.
+    set(&["⌃⌥⌘M"], cx);
+    assert!(has_conflict(cx));
+}
+
+#[gpui::test]
+fn the_settings_explain_unknown_shortcuts_of_macos(cx: &mut TestAppContext) {
+    let (fixture, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    assert!(cx.debug_bounds("unknown shortcuts").is_none());
+    fixture.mac.state.borrow_mut().system_shortcuts = Err(Error::SystemShortcuts(-108));
+    preferences.update(cx, |this, cx| this.update_system_shortcuts(cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("unknown shortcuts").is_some());
+}
+
+#[gpui::test]
 fn the_settings_rename_and_delete_a_desk(cx: &mut TestAppContext) {
     let (_, _, cx) = open_preferences(Tab::Desks, cx);
     let names = |cx: &mut VisualTestContext| -> Vec<String> {
