@@ -46,7 +46,7 @@ impl KeyPress {
 /// Receives each key that the user presses in the app. The menus and the windows of
 /// the app do not get the keys.
 ///
-/// The app works normally again when this value is dropped.
+/// The app works normally again after the drop of the monitor.
 pub struct KeyMonitor {
     monitor: Retained<AnyObject>,
 }
