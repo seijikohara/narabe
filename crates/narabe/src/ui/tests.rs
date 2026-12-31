@@ -4,9 +4,10 @@ use std::rc::Rc;
 
 use futures_channel::mpsc::UnboundedSender;
 use gpui_kit::{
-    App, Bounds, Context, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, Point,
-    Render, Size, TestAppContext, VisualTestContext, Window,
+    Action, App, Bounds, Context, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels,
+    Point, Render, Size, TestAppContext, VisualTestContext, Window,
     base::Root,
+    component::input,
     point,
     prelude::*,
     px,
@@ -29,7 +30,6 @@ use crate::{
         confirmation::{self, Confirmation},
         panel::{self, Panel},
         preferences::{self, LOGIN_ITEM_NAME, Preferences, Tab},
-        text_input,
     },
 };
 
@@ -48,7 +48,6 @@ impl Fixture {
             theme::init(cx);
             cx.set_global(settings);
             actions::init(cx);
-            text_input::init(cx);
             mac.desktop(cx)
         });
         readings.unbounded_send(fixtures::readings()).unwrap();
@@ -748,8 +747,22 @@ fn the_panel_saves_and_applies_a_desk(cx: &mut TestAppContext) {
         assert!(fixture.desktop.read(cx).is_current(&desk));
     });
 
+    // The Edit menu also changes the name.
     click("Save as desk…", cx);
     cx.simulate_input("x");
+    let mut choose = |action: Box<dyn Action>| {
+        cx.update(|window, cx| window.dispatch_action(action, cx));
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            let field = window.find_by_label("Name of the desk");
+            field.value().unwrap_or_default().to_owned()
+        })
+    };
+    assert_eq!(choose(Box::new(input::SelectAll)), "x");
+    assert_eq!(choose(Box::new(input::Cut)), "");
+    assert_eq!(choose(Box::new(input::Undo)), "x");
+    assert_eq!(choose(Box::new(input::Redo)), "");
+    assert_eq!(choose(Box::new(input::Paste)), "x");
     cx.simulate_keystrokes("escape");
     assert_eq!(names(cx).len(), 3);
 }

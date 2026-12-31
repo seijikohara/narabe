@@ -22,7 +22,6 @@ gpui-kit.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-unicode-segmentation.workspace = true
 narabe_core.workspace = true
 narabe_macos.workspace = true
 

@@ -1,10 +1,11 @@
 //! The list of the saved arrangements in the panel.
 
 use gpui_kit::{
-    Context, Div, KeyDownEvent, Pixels, Window,
+    Context, Div, Pixels, Window,
     component::{
-        ActiveTheme as _, Disableable as _,
+        ActiveTheme as _, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
+        input::{Input, InputEvent, InputState},
     },
     div,
     prelude::*,
@@ -18,7 +19,6 @@ use crate::{
     ui::{
         components::{CONTROL_HEIGHT, button, control_text, explained, icon, note, section_title},
         confirmation::ANSWER_FIRST,
-        text_input::TextInput,
     },
 };
 
@@ -141,9 +141,19 @@ impl Panel {
 
     /// Asks for the name of a new desk.
     fn name_desk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| TextInput::new("Name of the desk", "Name, for example Office", cx));
-        gpui_kit::Focusable::focus_handle(input.read(cx), cx).focus(window, cx);
-        cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Name, for example Office")
+                // The menu would take the focus, which closes the panel.
+                .context_menu(false)
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
+        cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => this.save_desk(window, cx),
+            InputEvent::Focus | InputEvent::Blur => {}
+        })
+        .detach();
         self.new_desk = Some(input);
         self.size_form = None;
         cx.notify();
@@ -153,7 +163,7 @@ impl Panel {
         let Some(input) = &self.new_desk else {
             return;
         };
-        let name = input.read(cx).text().trim().to_owned();
+        let name = input.read(cx).value().trim().to_owned();
         let has_trial = self.desktop.read(cx).trial().is_some();
         if has_trial || name.is_empty() || cx.global::<Settings>().has_desk_named(&name, None) {
             return;
@@ -167,7 +177,8 @@ impl Panel {
 
     fn new_desk_form(&self, cx: &mut Context<Self>) -> Option<Div> {
         let input = self.new_desk.as_ref()?;
-        let name = input.read(cx).text().trim();
+        let name = input.read(cx).value();
+        let name = name.trim();
         let is_known = cx.global::<Settings>().has_desk_named(name, None);
         let has_trial = self.desktop.read(cx).trial().is_some();
         let can_save = !name.is_empty() && !is_known && !has_trial;
@@ -190,14 +201,7 @@ impl Panel {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .on_key_down(cx.listener(
-                                    |this, event: &KeyDownEvent, window, cx| {
-                                        if event.keystroke.key == "enter" {
-                                            this.save_desk(window, cx);
-                                        }
-                                    },
-                                ))
-                                .child(input.clone()),
+                                .child(Input::new(input).small().aria_label("Name of the desk")),
                         )
                         .child(button("cancel", "Cancel").outline().on_click(cx.listener(
                             |this, _, window, cx| {

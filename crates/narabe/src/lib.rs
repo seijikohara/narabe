@@ -65,7 +65,6 @@ pub fn run() {
         let (settings, is_complete) = Settings::load();
         cx.set_global(settings);
         actions::init(cx);
-        ui::text_input::init(cx);
         cx.on_action(|_: &ShowSettings, cx| preferences::show(cx));
         windows::follow_open_windows(cx);
         let (sender, readings) = mpsc::unbounded();

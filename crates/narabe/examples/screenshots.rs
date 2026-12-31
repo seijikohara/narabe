@@ -35,7 +35,6 @@ use narabe::{
         identify::{self, Sign},
         panel::{self, Panel},
         preferences::{self, Preferences, Tab},
-        text_input,
     },
 };
 use narabe_core::{Display, Layout};
@@ -346,7 +345,6 @@ fn app(scene: &Scene) -> Result<HeadlessAppContext> {
         cx.set_reduce_motion(true);
         cx.set_global(scene.settings.clone());
         actions::init(cx);
-        text_input::init(cx);
         let mac = FakeMac::new(scene.displays.clone());
         if !scene.has_way_back {
             let mut state = mac.state.borrow_mut();

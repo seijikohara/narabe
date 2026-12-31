@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use gpui_kit::{
     App, Context, Div, Entity, FocusHandle, Pixels, Render, Size, Subscription, Window,
     component::{
-        ActiveTheme as _, Disableable as _, button::ButtonVariants as _, separator::Separator,
+        ActiveTheme as _, Disableable as _, button::ButtonVariants as _, input::InputState,
+        separator::Separator,
     },
     div,
     prelude::*,
@@ -34,7 +35,6 @@ use crate::{
         components::{button, explained, icon, icon_button, note, section_title, window_root},
         identify,
         slider::Slider,
-        text_input::TextInput,
     },
 };
 use arrangement::{Draft, Drag};
@@ -69,7 +69,7 @@ pub struct Panel {
     preview: Option<narabe_core::DesktopSize>,
     menu: Option<Menu>,
     /// The name of a desk that the user saves now.
-    new_desk: Option<Entity<TextInput>>,
+    new_desk: Option<Entity<InputState>>,
     /// The size of a display that the user enters now.
     size_form: Option<SizeForm>,
     _subscriptions: [Subscription; 4],

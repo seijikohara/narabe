@@ -6,7 +6,12 @@ use futures_channel::mpsc::unbounded;
 use gpui_kit::{
     App, Context, Div, Entity, FocusHandle, Pixels, Render, Role, SharedString, Size, Subscription,
     Task, Window,
-    component::{ActiveTheme as _, Theme, button::ButtonVariants as _, separator::Separator},
+    component::{
+        ActiveTheme as _, Sizable as _, Theme,
+        button::ButtonVariants as _,
+        input::{Input, InputEvent, InputState},
+        separator::Separator,
+    },
     div,
     prelude::*,
     px, size,
@@ -28,7 +33,6 @@ use crate::{
             section_title, switch, tabs, tooltip, window_root,
         },
         confirmation::ANSWER_FIRST,
-        text_input::TextInput,
     },
     windows,
 };
@@ -82,7 +86,7 @@ pub struct Preferences {
     /// The active shortcuts of macOS when the window last read them.
     system_shortcuts: Result<Vec<Shortcut>, Error>,
     /// The fields with the names of the desks.
-    names: BTreeMap<u32, Entity<TextInput>>,
+    names: BTreeMap<u32, Entity<InputState>>,
     /// The desk that the user deletes after another click.
     deleting: Option<u32>,
     pub(super) login_item: Rc<dyn LoginItem>,
@@ -270,12 +274,15 @@ impl Preferences {
             }
             let id = desk.id;
             let input = cx.new(|cx| {
-                let mut input = TextInput::new("Name of the desk", "Name", cx);
-                input.set_text(&desk.name, window, cx);
-                input
+                InputState::new(window, cx)
+                    .placeholder("Name")
+                    .default_value(desk.name.clone())
             });
-            cx.observe(&input, move |_, input, cx| {
-                let name = input.read(cx).text().trim().to_owned();
+            cx.subscribe(&input, move |_, input, event, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
+                let name = input.read(cx).value().trim().to_owned();
                 if is_valid_name(&name, id, cx.global::<Settings>()) {
                     change(cx, |settings| {
                         if let Some(desk) = settings.desks.iter_mut().find(|desk| desk.id == id) {
@@ -520,7 +527,7 @@ impl Preferences {
         let id = desk.id;
         let input = self.names.get(&id);
         let is_name_valid =
-            input.is_none_or(|input| is_valid_name(input.read(cx).text().trim(), id, settings));
+            input.is_none_or(|input| is_valid_name(input.read(cx).value().trim(), id, settings));
         let displays: Vec<_> = desk
             .layout
             .placements
@@ -575,7 +582,9 @@ impl Preferences {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().w(NAME_WIDTH).children(input.cloned()))
+                    .child(div().w(NAME_WIDTH).children(
+                        input.map(|input| Input::new(input).small().aria_label("Name of the desk")),
+                    ))
                     .child(div().flex_1())
                     .map(|this| {
                         if is_deleting {
