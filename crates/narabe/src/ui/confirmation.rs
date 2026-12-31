@@ -4,12 +4,11 @@
 //! if one display shows no image.
 
 use gpui_kit::{
-    App, Bounds, Context, DisplayId, FocusHandle, FontWeight, Global, Hsla, PathBuilder, Pixels,
-    Render, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions,
+    App, Bounds, Context, DisplayId, FocusHandle, FontWeight, Global, Pixels, Render, Size,
+    Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions,
     base::Root,
-    canvas,
-    component::{ActiveTheme as _, button::ButtonVariants as _},
+    component::{button::ButtonVariants as _, progress::ProgressCircle},
     div, point,
     prelude::*,
     px, size, transparent_black,
@@ -25,9 +24,8 @@ use crate::{
 };
 
 pub const SIZE: Size<Pixels> = size(px(380.), px(128.));
-/// The diameter of the arc that shows the remaining time.
-const ARC_SIZE: Pixels = px(44.);
-const ARC_WIDTH: Pixels = px(3.);
+/// The diameter of the circle that shows the remaining time.
+const CIRCLE_SIZE: Pixels = px(44.);
 
 /// Explains why a command is not available during a trial.
 pub const ANSWER_FIRST: &str = "First, keep or revert the new arrangement";
@@ -118,6 +116,8 @@ fn compare<W>(
     (questions, outdated.collect(), new)
 }
 
+/// Opens a window for a question. The dialogs of the library appear only inside
+/// an existing window, and the question must appear on every display.
 fn open_window(place: Place, cx: &mut App) {
     let available = place.bounds.size;
     let origin = point(
@@ -201,25 +201,14 @@ impl Render for Confirmation {
             }
         };
         let part = seconds as f32 / TRIAL_TIME.as_secs_f32();
-        let arc = div()
-            .relative()
+        let time = ProgressCircle::new("time")
+            .value(part * 100.)
+            .accessibility_label("Remaining time")
+            .size(CIRCLE_SIZE)
             .flex_none()
-            .size(ARC_SIZE)
-            .flex()
-            .items_center()
-            .justify_center()
             .text_size(TITLE)
             .font_weight(FontWeight::SEMIBOLD)
             .font_features(tabular_digits())
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded_full()
-                    .border(ARC_WIDTH)
-                    .border_color(cx.theme().secondary),
-            )
-            .child(paint_arc(part, cx.theme().primary))
             .child(seconds.to_string());
         window_root(cx)
             .on_action(|_: &CloseWindow, _, cx| {
@@ -231,7 +220,7 @@ impl Render for Confirmation {
             .justify_between()
             .p_4()
             .child(
-                div().flex().items_center().gap_4().child(arc).child(
+                div().flex().items_center().gap_4().child(time).child(
                     div()
                         .flex_1()
                         .min_w_0()
@@ -263,36 +252,6 @@ impl Render for Confirmation {
                     ),
             )
     }
-}
-
-/// Draws a part of a circle, clockwise from the top.
-fn paint_arc(part: f32, color: Hsla) -> impl IntoElement {
-    /// The number of lines in a full circle. The corners are not visible.
-    const LINES: u32 = 90;
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            let radius = (bounds.size.width - ARC_WIDTH) / 2.;
-            let count = (part * LINES as f32).round() as u32;
-            let mut path = PathBuilder::stroke(ARC_WIDTH);
-            for index in 0..=count {
-                let angle = index as f32 / LINES as f32 * std::f32::consts::TAU;
-                let position = bounds.center() + point(radius * angle.sin(), -radius * angle.cos());
-                if index == 0 {
-                    path.move_to(position);
-                } else {
-                    path.line_to(position);
-                }
-            }
-            match path.build() {
-                Ok(path) if count > 0 => window.paint_path(path, color),
-                Ok(_) => {}
-                Err(error) => log::error!("Cannot draw the remaining time: {error}"),
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
 }
 
 #[cfg(test)]
