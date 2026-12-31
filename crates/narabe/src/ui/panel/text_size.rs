@@ -95,6 +95,7 @@ impl Panel {
                 )
             })
             .child(self.sample(display, theme, cx).mt_2())
+            .children(self.size_form(display, theme, cx))
     }
 
     /// Creates the row of letters.
@@ -223,7 +224,8 @@ impl Panel {
     }
 
     /// Creates the area with a text in its real size.
-    fn sample(&self, display: &Display, theme: &Theme, cx: &App) -> Div {
+    fn sample(&self, display: &Display, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let size_button = self.size_button(display, cx);
         let current = display.placement.mode.size;
         let shown = self.preview.unwrap_or(current);
         let (Some(font_size), Some(real), Some(now)) = (
@@ -231,11 +233,19 @@ impl Panel {
             display.millimeters_per_point(shown),
             display.millimeters_per_point(current),
         ) else {
-            return note(
+            let reason = if display.physical_size.is_none() {
                 "This display does not report its physical size, so Narabe cannot show a text in \
-                 its real size.",
-                theme,
-            );
+                 its real size."
+            } else {
+                "The display with the panel does not report its physical size. Select it, and \
+                 enter its size."
+            };
+            return div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(note(reason, theme).flex_1().min_w_0())
+                .children(size_button);
         };
         let height = |real: f64| format!("{:.1} mm", real * BODY_TEXT * CAPITAL_HEIGHT);
         let is_preview = shown != current;
@@ -291,7 +301,16 @@ impl Panel {
                             .children(comparison),
                     ),
             )
-            .child(note(title, theme).font_features(tabular_digits()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .font_features(tabular_digits())
+                    .child(note(title, theme))
+                    .children(size_button),
+            )
     }
 
     fn size_menu(&self, display: &Display, cx: &mut Context<Self>) -> Div {

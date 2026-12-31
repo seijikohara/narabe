@@ -142,6 +142,7 @@ impl Panel {
         gpui::Focusable::focus_handle(input.read(cx), cx).focus(window, cx);
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         self.new_desk = Some(input);
+        self.size_form = None;
         cx.notify();
     }
 

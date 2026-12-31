@@ -3,7 +3,7 @@
 use std::process::Command;
 
 use objc2_app_kit::NSRunningApplication;
-use objc2_foundation::{NSBundle, NSComparisonResult};
+use objc2_foundation::{NSBundle, NSComparisonResult, NSLocale};
 
 /// Shows the instance of the app that started before this process.
 ///
@@ -41,6 +41,12 @@ pub fn show_earlier_instance() -> bool {
         log::warn!("Cannot show the running app: {error}");
     }
     true
+}
+
+/// Returns whether the region of the user has the metric system. The user can
+/// select another system in the System Settings.
+pub fn uses_metric_system() -> bool {
+    NSLocale::currentLocale().usesMetricSystem()
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use gpui::{App, Global};
-use narabe_core::{Desk, DisplayKey, Layout};
+use narabe_core::{Desk, Diagonal, DisplayKey, Layout};
 use narabe_macos::{Shortcut, read_text, write_text};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -58,12 +58,43 @@ pub enum ShortcutTarget {
     Desk(u32),
 }
 
+/// The brightness of an image that the app darkens, from 0 to less than 1.
+///
+/// The value is always in this range, also after the app reads it from the
+/// settings. The image therefore stays visible.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "f32", into = "f32")]
+pub struct DimmedLevel(f32);
+
+impl DimmedLevel {
+    /// Returns `None` if the image is not dark, or if the value is not a brightness.
+    pub fn new(level: f32) -> Option<Self> {
+        (0. ..1.).contains(&level).then_some(Self(level))
+    }
+}
+
+impl TryFrom<f32> for DimmedLevel {
+    type Error = String;
+
+    fn try_from(level: f32) -> Result<Self, Self::Error> {
+        Self::new(level).ok_or_else(|| format!("{level} is not the brightness of a dark image"))
+    }
+}
+
+impl From<DimmedLevel> for f32 {
+    fn from(level: DimmedLevel) -> Self {
+        level.0
+    }
+}
+
 /// The settings of the user.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Settings {
     /// Whether the app restores the earlier arrangement if the user does not
     /// confirm a change.
     pub asks_before_keeping: bool,
+    /// Whether the app applies the desk of the connected displays when it starts.
+    pub applies_desk_at_start: bool,
     pub desks: Vec<Desk>,
     /// The names of the displays in the desks. A disconnected display does not
     /// report its name.
@@ -71,6 +102,11 @@ pub struct Settings {
     /// The last name that each display reported. A display that mirrors another
     /// display does not report its name.
     pub model_names: BTreeMap<DisplayKey, String>,
+    /// The sizes that the user entered. They replace the reported sizes.
+    pub diagonals: BTreeMap<DisplayKey, Diagonal>,
+    /// The brightness of the images that the app darkens. macOS restores the images
+    /// when the app quits, so the app darkens them again after its next start.
+    pub dimming: BTreeMap<DisplayKey, DimmedLevel>,
     /// The shortcuts of the commands. A command without an entry has none.
     pub shortcuts: BTreeMap<Command, String>,
     /// Whether the app explained its icon.
@@ -81,9 +117,12 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             asks_before_keeping: true,
+            applies_desk_at_start: false,
             desks: Vec::new(),
             display_names: BTreeMap::new(),
             model_names: BTreeMap::new(),
+            diagonals: BTreeMap::new(),
+            dimming: BTreeMap::new(),
             shortcuts: BTreeMap::new(),
             knows_icon: false,
         }
@@ -135,9 +174,14 @@ impl Settings {
             asks_before_keeping: reader
                 .value("asks_before_keeping")
                 .unwrap_or(default.asks_before_keeping),
+            applies_desk_at_start: reader
+                .value("applies_desk_at_start")
+                .unwrap_or(default.applies_desk_at_start),
             desks: reader.list("desks", read_desk),
             display_names: reader.map("display_names"),
             model_names: reader.map("model_names"),
+            diagonals: reader.map("diagonals"),
+            dimming: reader.map("dimming"),
             shortcuts: reader.map("shortcuts"),
             knows_icon: reader.value("knows_icon").unwrap_or(default.knows_icon),
         };
@@ -258,7 +302,10 @@ impl Reader {
     }
 
     /// Returns the readable entries of an object.
-    fn map<K: DeserializeOwned + Ord>(&mut self, name: &str) -> BTreeMap<K, String> {
+    fn map<K: DeserializeOwned + Ord, V: DeserializeOwned>(
+        &mut self,
+        name: &str,
+    ) -> BTreeMap<K, V> {
         let entries: Map<String, Value> = self.value(name).unwrap_or_default();
         entries
             .into_iter()
@@ -308,10 +355,9 @@ fn read_desk(value: Value) -> serde_json::Result<(Desk, bool)> {
     Ok((desk, reader.is_complete))
 }
 
-/// The shortcuts that macOS uses after its installation, and their effects. The
-/// list contains only keys that the user can record. For example, `⌘Q` quits the
-/// app before the settings can record it.
-const SYSTEM_SHORTCUTS: [(&str, &str); 14] = [
+/// The usual effects of the shortcuts of macOS. macOS reports only the keys, so the
+/// app uses the list for the names of the effects.
+const STANDARD_USES: [(&str, &str); 11] = [
     ("⌘Space", "Spotlight"),
     ("⌥⌘Space", "the search in the Finder"),
     ("⌃Space", "the input sources"),
@@ -322,17 +368,13 @@ const SYSTEM_SHORTCUTS: [(&str, &str); 14] = [
     ("⇧⌘5", "screenshots"),
     ("⌃⇧⌘3", "screenshots"),
     ("⌃⇧⌘4", "screenshots"),
-    ("⌃⌘Q", "the lock screen"),
-    ("⇧⌘Q", "the logout"),
-    ("⌥⇧⌘Q", "the logout"),
     ("⌥⌘D", "the Dock"),
 ];
 
-/// Returns what macOS does with a shortcut. The user can change the shortcuts of
-/// macOS, so the app only warns.
-pub fn system_use(shortcut: Shortcut) -> Option<&'static str> {
+/// Returns what macOS does with a shortcut before the user changes it.
+pub fn standard_use(shortcut: Shortcut) -> Option<&'static str> {
     let text = shortcut.to_string();
-    SYSTEM_SHORTCUTS
+    STANDARD_USES
         .iter()
         .find(|(known, _)| *known == text)
         .map(|(_, effect)| *effect)
@@ -390,13 +432,19 @@ mod tests {
         assert!(is_complete);
         assert!(settings.knows_icon);
         assert!(settings.asks_before_keeping);
+        assert!(!settings.applies_desk_at_start);
     }
 
     /// Returns settings with a value in each field.
     fn full_settings() -> Settings {
         let mut settings = fixtures::settings();
         settings.asks_before_keeping = false;
+        settings.applies_desk_at_start = true;
         settings.model_names = settings.display_names.clone();
+        settings.dimming = [fixtures::LEFT, fixtures::RIGHT]
+            .map(|name| (fixtures::key(name), DimmedLevel::new(0.5).unwrap()))
+            .into();
+        settings.diagonals = [(fixtures::key(fixtures::LEFT), Diagonal::new(686.).unwrap())].into();
         settings.desks[0].brightness = vec![
             DisplayBrightness {
                 key: fixtures::key(fixtures::LEFT),
@@ -477,6 +525,37 @@ mod tests {
     }
 
     #[test]
+    fn an_impossible_dimming_is_unreadable() {
+        // A display must not stay dark because of a wrong value.
+        for value in [
+            json!(-0.1),
+            json!(1.),
+            json!(40),
+            json!("dark"),
+            json!(null),
+        ] {
+            let mut expected = full_settings();
+            expected.dimming.remove(&fixtures::key(fixtures::LEFT));
+            let settings = restore_changed(|settings| {
+                settings["dimming"][fixtures::LEFT] = value;
+            });
+            assert_eq!(settings, expected);
+        }
+    }
+
+    #[test]
+    fn an_impossible_diagonal_is_unreadable() {
+        for value in [json!(0), json!(-686), json!(1e9), json!("686")] {
+            let mut expected = full_settings();
+            expected.diagonals.clear();
+            let settings = restore_changed(|settings| {
+                settings["diagonals"][fixtures::LEFT] = value;
+            });
+            assert_eq!(settings, expected);
+        }
+    }
+
+    #[test]
     fn a_desk_without_its_identity_does_not_affect_the_other_desks() {
         for field in ["id", "name", "layout"] {
             let settings = restore_changed(|value| {
@@ -519,15 +598,11 @@ mod tests {
 
     #[test]
     fn each_shortcut_of_macos_is_a_shortcut() {
-        for (text, _) in SYSTEM_SHORTCUTS {
+        for (text, _) in STANDARD_USES {
             let shortcut: Shortcut = text.parse().unwrap();
-            assert!(system_use(shortcut).is_some(), "{text}");
+            assert!(standard_use(shortcut).is_some(), "{text}");
         }
-        assert_eq!(system_use("⌃⌥⌘M".parse().unwrap()), None);
-        // The menus of the app use these shortcuts, so the user cannot record them.
-        for text in ["⌘H", "⌘Q"] {
-            assert_eq!(system_use(text.parse().unwrap()), None, "{text}");
-        }
+        assert_eq!(standard_use("⌃⌥⌘M".parse().unwrap()), None);
     }
 
     #[test]

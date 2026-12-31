@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" alt="" width="112">
+<img src="docs/images/icon.png" alt="Icon of Narabe" width="112">
 
 # Narabe
 
@@ -10,24 +10,25 @@
 [![Latest release](https://img.shields.io/github/v/release/seijikohara/narabe?label=release)](https://github.com/seijikohara/narabe/releases/latest)
 [![License](https://img.shields.io/github/license/seijikohara/narabe)](LICENSE)
 
-[Install](#install) | [User guide](docs/guide.md) | [Contribute](CONTRIBUTING.md)
+[Install](#install) | [First steps](#first-steps) | [Performance](#performance) | [Limits](#limits) | [User guide](docs/guide.md) | [Contribute](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dark.png">
-  <img src="docs/images/panel-light.png" alt="The panel with a drawing of two external displays and a MacBook. Below it are seven text sizes for the left display, a sample text with a height of 2.9 mm, the brightness, three buttons, and the desks Studio and Reading." width="340">
+  <img src="docs/images/panel-light.png" alt="The panel with a drawing of two external displays and a MacBook. Below the drawing are seven text sizes for the left display, a sample text with a height of 2.9 mm, the diagonal of 27.1 inches, the brightness, three buttons, and the desks Studio and Reading." width="340">
 </picture>
 
 </div>
 
 Narabe is a menu bar app that arranges the displays of Macs with Apple silicon.
-It is a native app, written in Rust. [GPUI](https://gpui.rs) draws the windows on the GPU.
 
-- **Equal text sizes:** Select the display with the correct text size. One click then changes the other displays to the closest size.
-- **Samples in real size:** Before a change, the panel shows a text in its new size. It also shows the height of the letters in millimeters.
-- **A drawing in real proportions:** Drag a display to move it, or use the keyboard for steps of one point.
-- **Desks:** Narabe saves the arrangement, the sizes, and the brightness under a name. It restores them when you connect the same displays again.
-- **A way back:** After a change, Narabe asks whether you want to keep it. Without an answer, the earlier arrangement returns after 15 seconds.
-- **Brightness:** One slider for each display controls the backlight of a Mac or an external display. If a display does not support this, Narabe darkens the image.
+- **Equal text sizes:** Select the display with the correct text size. One click changes the other displays to the closest size.
+- **Samples in real size:** Before a change, the panel shows a text in the size after the change. The panel also shows the height of the letters in millimeters.
+- **Entered size:** If a display reports no size or a wrong size, enter the diagonal.
+- **Drawing in real proportions:** Drag a display to move it, or use the keyboard for steps of one point.
+- **Desks:** Narabe saves the arrangement, the sizes, and the brightness under a name. Narabe restores a desk when you connect the same displays again, and on request also when Narabe starts.
+- **Way back:** After a change, Narabe asks whether you want to keep the arrangement. Without an answer, the earlier arrangement returns after 15 seconds.
+- **Brightness:** One slider for each display controls the backlight of a Mac or an external display. If a display does not accept the commands, Narabe darkens the image and keeps the color profile.
+- **Shortcuts:** Your own shortcuts change the text size and the brightness, and apply a desk. Narabe shows a note if macOS uses the same shortcut.
 - **Commands for scripts:** A script changes the displays with an address such as `narabe://desk?name=Office`.
 - **No network access:** Narabe contains no cloud service, no account, and no telemetry.
 
@@ -35,15 +36,15 @@ The name means "arrange side by side" in Japanese.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 14 or later.
-Narabe does not support Macs with an Intel processor.
-Development and tests use macOS 26. Earlier versions are untested.
-
-Narabe needs no permission in the System Settings and no administrator rights.
+| Requirement | Value |
+| --- | --- |
+| Mac | Apple silicon. Narabe does not support an Intel processor. |
+| macOS | 14 or later. Development and tests use macOS 26, and earlier versions are untested. |
+| Permissions | None. Narabe also needs no administrator rights. |
 
 ### Install with Homebrew
 
-1. Run this command:
+1. Run the command:
 
    ```sh
    brew install --cask seijikohara/tap/narabe
@@ -51,74 +52,81 @@ Narabe needs no permission in the System Settings and no administrator rights.
 
 2. [Approve the app](#approve-the-app).
 
-To update the app, run `brew upgrade --cask narabe`.
-The cask contains a new release within one day.
+| Task | Command |
+| --- | --- |
+| Update the app | `brew upgrade --cask narabe` |
+| Remove the app | `brew uninstall --cask narabe` |
+| Remove the app and your settings | `brew uninstall --zap --cask narabe` |
+| Install the nightly build | `brew install --cask seijikohara/tap/narabe@nightly` |
+| Update the nightly build | `brew upgrade --cask narabe@nightly` |
 
-To remove the app, run `brew uninstall --cask narabe`.
-With the option `--zap`, Homebrew also removes your settings.
-
-For the nightly build, use the cask `seijikohara/tap/narabe@nightly` instead.
-It contains the latest commit of the `develop` branch.
-A nightly build has no version for Homebrew, so `brew upgrade` skips it unless you name the cask.
-You can install only one of the two casks.
+- **Release:** The cask contains a new release within one day.
+- **Nightly build:** The build contains the latest commit of the `develop` branch. `brew upgrade` skips the build unless you name the cask, because the build has no version.
+- **One cask:** You can install only one of the two casks at the same time.
 
 ### Install without Homebrew
 
-1. Download one of these builds:
+1. Download a build:
 
    | Build | Content | Download |
    | --- | --- | --- |
    | Release | The latest release, from the `main` branch | [`Narabe-arm64.zip`](https://github.com/seijikohara/narabe/releases/latest/download/Narabe-arm64.zip) |
    | Nightly | The latest commit of the `develop` branch | [`Narabe-nightly-arm64.zip`](https://github.com/seijikohara/narabe/releases/download/nightly/Narabe-nightly-arm64.zip) |
 
-2. Open the archive, and move **Narabe** to the **Applications** folder.
-3. [Approve the app](#approve-the-app).
+2. Open the archive.
+3. Move **Narabe** to the **Applications** folder.
+4. [Approve the app](#approve-the-app).
 
-To update the app, repeat these steps. Narabe does not update itself.
+> [!NOTE]
+> Narabe does not update itself. To update the app, repeat the steps.
 
 ### Approve the app
 
-Apple has not notarized Narabe, so macOS blocks the first start.
-Notarization needs a paid Apple Developer account, which this project does not have.
-Approve the app only if you trust this repository:
+macOS blocks the first start of Narabe, because Apple has not notarized the app.
 
-1. Open **Narabe**, and close the warning.
-2. Open **System Settings**, and select **Privacy & Security**.
-3. Scroll down to **Security**, and select **Open Anyway** next to the message about Narabe. The button disappears about one hour after step 1.
-4. Enter your login password.
+- **Reason:** The notarization needs a paid Apple Developer account, which the project does not have.
+- **Repetition:** macOS asks again after each update, because macOS cannot recognize two builds as the same app.
 
-macOS asks again after each update, because it cannot recognize two builds as the same app.
-[Apple describes these steps](https://support.apple.com/en-us/102445) in more detail.
+> [!IMPORTANT]
+> Approve the app only if you trust the repository.
+
+1. Open **Narabe**. macOS shows a warning.
+2. In the warning, select **Done**, not **Move to Trash**.
+3. Open **System Settings** > **Privacy & Security**.
+4. Under **Security**, select **Open Anyway** next to the message about Narabe. The button disappears about one hour after step 1.
+5. Enter your login password.
+
+Apple describes the steps in [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
 
 ### Verify the download
 
 GitHub signs a record of the origin of each build.
-To make sure that this repository produced your download, run this command before you open the archive:
+Before you open the archive, run the command to make sure that the repository produced your download:
 
 ```sh
 gh attestation verify Narabe-arm64.zip --repo seijikohara/narabe
 ```
 
-For the nightly build, use the name of its archive.
-If the command reports an error, delete the archive and download it again.
+- **Nightly build:** Use the name of the nightly archive, `Narabe-nightly-arm64.zip`.
+- **Error:** If the command reports an error, delete the archive, and download the archive again.
 
 ## First steps
 
-Narabe runs in the menu bar. Click the two displays in the menu bar to open the panel:
+Narabe runs in the menu bar. To open the panel, click the icon with the two displays.
 
 | Goal | Action |
 | --- | --- |
-| Select a display | Click it in the drawing |
-| Move a display | Drag it in the drawing |
-| Change the text size | Point to a letter to see the sample, and click the letter |
-| Make the texts on all displays equally large | Select the display with the correct size, and click **Match text sizes** |
-| Change the main display | Select the display, and click **Make main** |
-| Keep a change | Click **Keep**, or press <kbd>Return</kbd> |
-| Save the arrangement | Click **Save as desk…**, and enter a name |
+| Select a display | Click the display in the drawing. |
+| Move a display | Drag the display in the drawing. |
+| Change the text size | Point to a letter to see the sample, and click the letter. |
+| Make the texts on all displays equally large | Select the display with the correct size, and click **Match text sizes**. |
+| Change the main display | Select the display, and click **Make main**. |
+| Keep a change | Click **Keep**, or press <kbd>Return</kbd>. |
+| Save the arrangement | Click **Save as desk…**, and enter a name. |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/arrange-dark.png">
-  <img src="docs/images/arrange-light.png" alt="The panel while the pointer drags the MacBook below the left display. A dashed border shows its new place." width="340">
+  <img src="docs/images/arrange-light.png" alt="The panel while the pointer drags the MacBook below the left display. A dashed border shows the place after the drag." width="340">
 </picture>
 
 The [user guide](docs/guide.md) explains the panel, the desks, the settings, and the commands for scripts.
@@ -131,42 +139,46 @@ The [user guide](docs/guide.md) explains the panel, the desks, the settings, and
 | In the menu bar | CPU time in 10 min | 0.01 s |
 | On the disk | Size of the app | 12 MB |
 
-The values come from a release build on December 31, 2026. These conditions apply:
+While the panel is closed and no question is open, Narabe runs no repeating timer.
+Narabe waits until macOS reports an event, such as a change of the displays or a shortcut.
 
-- **Mac:** Apple M2 Pro with 32 GB of memory and macOS 26.7.5.
-- **Displays:** The built-in display and two external displays, which slept during the measurement.
-- **Memory:** The physical footprint that the command `footprint` reports.
+<details>
+<summary>Conditions of the measurement</summary>
+
+- **Build:** A release build on December 31, 2026
+- **Mac:** Apple M2 Pro with 32 GB of memory and macOS 26.7.5
+- **Displays:** The built-in display and two external displays, which slept during the measurement
+- **Memory:** The physical footprint that the command `footprint` reports
 - **In the menu bar:** The panel and the settings are closed.
 
-A closed panel needs no timer. Narabe then waits until macOS reports a change of the displays.
+</details>
 
 ## Limits
 
 ### Text sizes and arrangement
 
-- **Closest size:** Narabe selects only sizes that macOS offers. The texts on two displays can therefore still differ a little.
-- **Physical size:** Some televisions and projectors do not report their size. Narabe then shows no sample and cannot match their texts. It cannot recognize every wrong size.
-- **Touching displays:** Each display must touch another one, because macOS allows no gaps.
-- **Not included:** Narabe does not rotate or disconnect displays, switch HDR, or create virtual displays.
+- **Closest size:** The texts on two displays can still differ, because Narabe selects only sizes that macOS offers.
+- **Physical size:** Some televisions and projectors report no size or a wrong size. Narabe shows a sample and matches the texts after you [enter the size](docs/guide.md#enter-the-size-of-a-display).
+- **Touching displays:** Each display must touch another display, because macOS allows no gaps.
+- **Missing functions:** Narabe does not rotate or disconnect displays, switch HDR, or create virtual displays.
 
 ### Brightness
 
-- **Dimming by software:** If an external display does not answer the commands over its cable (DDC/CI), Narabe darkens the image instead. The correction of the colors by the color profile is lost while the image is dark.
-- **No confirmation:** A display does not confirm a command over DDC/CI. The slider can therefore move although the brightness stays the same.
-- **Reading time:** Narabe needs about half a second to recognize that a display does not answer. It tries again after a sleep and when you open the panel, but at most every 5 seconds.
-- **After a reconnection:** Narabe applies only the dimming by software again. With the other methods, the display itself keeps its value. A desk also sets the brightness.
-- **After the end of Narabe:** Narabe does not save the dimming by software. Only a desk contains it.
-- **Private functions:** The brightness needs functions of macOS without a public interface. If a later version of macOS does not contain them, Narabe dims by software.
-- **Keys for the brightness:** Narabe does not react to the brightness keys of the keyboard. You can set your own shortcuts.
-- **Old values:** The shortcuts **Brighter** and **Darker** continue from the last brightness that Narabe read or set. Open the panel to read the current value.
+- **Dimming by software:** If an external display does not answer the commands over the cable (DDC/CI), Narabe darkens the image instead.
+- **No confirmation:** A display does not confirm a command over DDC/CI. Narabe therefore reads the brightness one second after a change, and shows a note if the display ignored the change.
+- **No answer to the check:** If the display does not answer the check after a change, Narabe shows no note.
+- **Reading time:** Narabe needs about half a second to recognize a display without an answer. Narabe tries again after a sleep and when you open the panel, but at most every 5 seconds.
+- **After a reconnection:** Narabe applies only the dimming by software again. With the other methods, the display itself keeps the value. A desk also sets the brightness.
+- **After the end of Narabe:** macOS ends the dimming by software when Narabe quits. Narabe saves the dimming of each display, and applies the dimming again at the next start.
+- **Several dimmed displays:** When you start or end the dimming of one display, the other dimmed images become bright for a moment. macOS can restore only the images of all displays together.
+- **Private functions:** The brightness needs functions of macOS without a public interface. If a later version of macOS does not contain the functions, Narabe dims by software.
+- **Brightness keys:** Narabe does not react to the brightness keys of the keyboard. You can set your own shortcuts.
 
 ### Desks and shortcuts
 
-- **Same displays:** You can apply a desk only while exactly its displays are connected. A MacBook with a closed lid is another combination.
-- **Short gaps:** If the same displays return within 10 seconds, they keep the arrangement that they had. Narabe does not apply their desk.
-- **Start of the app:** Narabe applies a desk automatically only when the connected displays change while it runs. It applies no desk at its own start.
-- **Shortcuts of macOS:** Narabe compares a new shortcut with a fixed list of the usual shortcuts of macOS. It does not know the shortcuts that you changed in the System Settings.
-- **Shortcuts of Narabe:** Shortcuts in its own menus work first, also while you record a new one. For example, <kbd>⌘Q</kbd> then quits Narabe.
+- **Same displays:** You can apply a desk only while exactly the displays of the desk are connected. A MacBook with a closed lid is another combination.
+- **Short gaps:** If the same displays return within 10 seconds, the displays keep the arrangement from before the gap. Narabe does not apply the desk.
+- **Shortcuts of macOS:** Narabe compares a shortcut only with the active shortcuts in the System Settings. macOS does not report the shortcuts of the Apple menu, such as <kbd>⌃⌘Q</kbd> for the lock screen.
 
 ## Prior art
 
@@ -178,9 +190,9 @@ A closed panel needs no timer. Narabe then waits until macOS reports a change of
 | [m1ddc](https://github.com/waydabber/m1ddc) | Commands to external displays on Macs with Apple silicon |
 | [MonitorControl](https://github.com/MonitorControl/MonitorControl) | Brightness of external displays over DDC/CI, and the waiting times for their answers |
 
-Narabe is an independent project. It contains no code from these products.
+Narabe is an independent project and contains no code from the listed products.
 
 ## License
 
-Narabe uses the [MIT license](LICENSE).
-The app bundle contains the licenses of all dependencies in `Contents/Resources/ThirdPartyLicenses.txt`.
+- **Narabe:** [MIT license](LICENSE)
+- **Dependencies:** The app contains the licenses in `Contents/Resources/ThirdPartyLicenses.txt`.
