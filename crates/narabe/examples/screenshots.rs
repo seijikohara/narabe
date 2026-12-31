@@ -34,7 +34,7 @@ use narabe::{
         confirmation::{self, Confirmation},
         identify::{self, Sign},
         panel::{self, Panel},
-        preferences::{self, Preferences, Tab},
+        preferences::{self, Page, Preferences},
     },
 };
 use narabe_core::{Display, Layout};
@@ -176,12 +176,12 @@ fn main() -> Result<()> {
             ],
         )?;
         output.confirmation(&name("confirmation"), Scene::new(appearance))?;
-        for (tab, file) in [
-            (Tab::General, "settings-general"),
-            (Tab::Shortcuts, "settings-shortcuts"),
-            (Tab::Desks, "settings-desks"),
+        for (page, file) in [
+            (Page::General, "settings-general"),
+            (Page::Shortcuts, "settings-shortcuts"),
+            (Page::Desks, "settings-desks"),
         ] {
-            output.preferences(&name(file), Scene::new(appearance), tab)?;
+            output.preferences(&name(file), Scene::new(appearance), page)?;
         }
         output.window(
             &name("identify"),
@@ -229,7 +229,7 @@ fn main() -> Result<()> {
             output.panel(&name("many-desks"), scene, vec![])?;
             let mut scene = Scene::new(appearance);
             scene.settings = Settings::default();
-            output.preferences(&name("settings-empty"), scene, Tab::Desks)?;
+            output.preferences(&name("settings-empty"), scene, Page::Desks)?;
             output.panel(
                 &name("sizes"),
                 Scene::new(appearance),
@@ -253,10 +253,10 @@ impl Output<'_> {
         self.window(name, scene, panel::SIZE, steps, Panel::new)
     }
 
-    fn preferences(&self, name: &str, scene: Scene, tab: Tab) -> Result<()> {
+    fn preferences(&self, name: &str, scene: Scene, page: Page) -> Result<()> {
         self.window(name, scene, preferences::SIZE, vec![], move |window, cx| {
             let mut preferences = Preferences::new(window, cx);
-            preferences.show_tab(tab, cx);
+            preferences.show_page(page, cx);
             preferences
         })
     }

@@ -39,6 +39,7 @@ icons![
     ArrowLeftRight,
     Check,
     Hash,
+    Keyboard,
     Laptop,
     Monitor,
     Plus,

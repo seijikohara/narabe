@@ -2,7 +2,7 @@
 
 use gpui_kit::{
     AnyView, App, Div, ElementId, FontWeight, Hsla, MouseButton, Pixels, Role, SharedString,
-    Stateful, Toggled, Window,
+    Stateful, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -147,92 +147,6 @@ pub fn control(
         .focus_visible(move |style| style.border_color(focus_ring))
         // In the title bar, the event would also move the window.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-}
-
-/// Creates the tabs of a window. Exactly one tab is selected.
-pub fn tabs<T: Copy + PartialEq + 'static>(
-    options: &[T],
-    selected: T,
-    option_label: fn(T) -> &'static str,
-    cx: &App,
-    on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
-) -> Stateful<Div> {
-    let theme = cx.theme();
-    let (selection, hover) = (theme.background, theme.accent);
-    div()
-        .id("tabs")
-        .role(Role::TabList)
-        .flex()
-        .flex_none()
-        .p(px(2.))
-        .rounded(px(8.))
-        .bg(theme.secondary)
-        .children(options.iter().map(|&option| {
-            let is_selected = option == selected;
-            let label = option_label(option);
-            let on_select = on_select.clone();
-            control(label, Role::Tab, label, cx)
-                .aria_selected(is_selected)
-                .flex()
-                .items_center()
-                .h(CONTROL_HEIGHT)
-                .px_3()
-                .rounded(px(6.))
-                .text_color(if is_selected {
-                    theme.foreground
-                } else {
-                    theme.muted_foreground
-                })
-                .map(|this| {
-                    if is_selected {
-                        this.bg(selection).shadow_xs()
-                    } else {
-                        this.hover(move |style| style.bg(hover))
-                    }
-                })
-                .on_click(move |_, window, cx| on_select(option, window, cx))
-                .child(label)
-        }))
-}
-
-/// Creates a switch with a text on its left side. A click on the text also
-/// changes the switch.
-pub fn switch(
-    label: &'static str,
-    is_on: bool,
-    cx: &App,
-    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    const TRACK: gpui_kit::Size<Pixels> = gpui_kit::size(px(30.), px(18.));
-    const KNOB: Pixels = px(14.);
-    let theme = cx.theme();
-    let track = if is_on { theme.primary } else { theme.switch };
-    let knob = theme.slider_thumb;
-    control(label, Role::Switch, label, cx)
-        .aria_toggled(Toggled::from(is_on))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .min_h(CONTROL_HEIGHT)
-        // The border of the control is outside the column of the texts.
-        .mx(px(-1.))
-        .rounded(px(6.))
-        .on_click(move |_, window, cx| on_change(!is_on, window, cx))
-        .child(label)
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .when(is_on, |this| this.justify_end())
-                .w(TRACK.width)
-                .h(TRACK.height)
-                .p(px(2.))
-                .rounded_full()
-                .bg(track)
-                .child(div().size(KNOB).rounded_full().bg(knob)),
-        )
 }
 
 /// Returns the content for the `tooltip` method of an element. A long text has

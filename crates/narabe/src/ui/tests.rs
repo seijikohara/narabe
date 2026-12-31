@@ -29,7 +29,7 @@ use crate::{
     ui::{
         confirmation::{self, Confirmation},
         panel::{self, Panel},
-        preferences::{self, LOGIN_ITEM_NAME, Preferences, Tab},
+        preferences::{self, LOGIN_ITEM_NAME, Page, Preferences},
     },
 };
 
@@ -990,7 +990,7 @@ fn a_trial_disables_the_changes_without_a_question(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_question_stays_on_during_a_trial(cx: &mut TestAppContext) {
-    let (fixture, _, cx) = open_preferences(Tab::General, cx);
+    let (fixture, _, cx) = open_preferences(Page::General, cx);
     fixture
         .desktop
         .update(cx, |desktop, cx| desktop.set_main(&key(RIGHT), cx));
@@ -1118,7 +1118,7 @@ fn the_numbers_follow_the_positions(cx: &mut TestAppContext) {
 }
 
 fn open_preferences(
-    tab: Tab,
+    page: Page,
     cx: &mut TestAppContext,
 ) -> (Fixture, Entity<Preferences>, &mut VisualTestContext) {
     let fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
@@ -1126,7 +1126,7 @@ fn open_preferences(
         let mut preferences = Preferences::new(window, cx);
         preferences.login_item = Rc::new(FakeLoginItem::default());
         preferences.login_status = LoginItemStatus::Off;
-        preferences.show_tab(tab, cx);
+        preferences.show_page(page, cx);
         preferences
     });
     (fixture, preferences, cx)
@@ -1137,8 +1137,8 @@ fn settings(cx: &mut VisualTestContext) -> Settings {
 }
 
 #[gpui_kit::test]
-fn the_settings_have_three_tabs(cx: &mut TestAppContext) {
-    let (_, _, cx) = open_preferences(Tab::General, cx);
+fn the_settings_have_three_pages(cx: &mut TestAppContext) {
+    let (_, _, cx) = open_preferences(Page::General, cx);
     click("Ask before keeping a change", cx);
     assert!(!settings(cx).asks_before_keeping);
     click("Apply the desk when Narabe starts", cx);
@@ -1147,6 +1147,33 @@ fn the_settings_have_three_tabs(cx: &mut TestAppContext) {
     assert!(control("Shortcut for Brighter", cx).is_some());
     click("Desks", cx);
     assert!(control("Delete desk", cx).is_some());
+}
+
+#[gpui_kit::test]
+fn a_click_on_the_text_changes_the_switch(cx: &mut TestAppContext) {
+    let (_, _, cx) = open_preferences(Page::General, cx);
+    let name = "Ask before keeping a change";
+    let switch = at(name, cx);
+    // The text is at the left edge of the row.
+    let text = point(switch.x - px(400.), switch.y);
+    cx.simulate_click(text, Modifiers::default());
+    assert!(!settings(cx).asks_before_keeping);
+    cx.simulate_click(text, Modifiers::default());
+    assert!(settings(cx).asks_before_keeping);
+}
+
+#[gpui_kit::test]
+fn the_keys_change_the_page_and_a_switch(cx: &mut TestAppContext) {
+    let (_, _, cx) = open_preferences(Page::General, cx);
+    cx.simulate_keystrokes("tab tab");
+    press("space", cx);
+    let is_on = settings(cx).asks_before_keeping;
+    cx.simulate_keystrokes("tab");
+    press("space", cx);
+    assert_ne!(settings(cx).asks_before_keeping, is_on);
+    cx.simulate_keystrokes("shift-tab shift-tab down");
+    press("enter", cx);
+    assert!(control("Shortcut for Brighter", cx).is_some());
 }
 
 #[gpui_kit::test]
@@ -1166,7 +1193,7 @@ fn a_change_without_a_question_is_permanent(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_switch_changes_the_login_item(cx: &mut TestAppContext) {
-    let (_, preferences, cx) = open_preferences(Tab::General, cx);
+    let (_, preferences, cx) = open_preferences(Page::General, cx);
     let status = |cx: &VisualTestContext| {
         preferences.read_with(cx, |this, _| {
             (this.login_status, this.login_error.is_some())
@@ -1202,7 +1229,7 @@ fn the_switch_changes_the_login_item(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_new_shortcut_replaces_another_one(cx: &mut TestAppContext) {
-    let (fixture, _, cx) = open_preferences(Tab::Shortcuts, cx);
+    let (fixture, _, cx) = open_preferences(Page::Shortcuts, cx);
     let shortcut = "⌃⌥⌘M".parse().unwrap();
     let record = |press, cx: &mut VisualTestContext| {
         click("Shortcut for Reading", cx);
@@ -1226,7 +1253,7 @@ fn a_new_shortcut_replaces_another_one(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_recording_waits_for_a_complete_shortcut(cx: &mut TestAppContext) {
-    let (fixture, _, cx) = open_preferences(Tab::Shortcuts, cx);
+    let (fixture, _, cx) = open_preferences(Page::Shortcuts, cx);
     let quit = "⌘Q".parse().unwrap();
     // Without a recording, the menus get the keys.
     assert!(!fixture.mac.press(KeyPress::Shortcut(quit)));
@@ -1245,7 +1272,7 @@ fn the_recording_waits_for_a_complete_shortcut(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn each_end_of_the_recording_returns_the_keys_to_the_menus(cx: &mut TestAppContext) {
-    let (fixture, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    let (fixture, preferences, cx) = open_preferences(Page::Shortcuts, cx);
     let is_recording = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
         fixture.mac.press(KeyPress::Other)
@@ -1264,8 +1291,9 @@ fn each_end_of_the_recording_returns_the_keys_to_the_menus(cx: &mut TestAppConte
     assert!(!is_recording(cx));
 
     record(cx);
-    preferences.update(cx, |this, cx| this.show_tab(Tab::Shortcuts, cx));
+    click("General", cx);
     assert!(!is_recording(cx));
+    click("Shortcuts", cx);
 
     cx.update(|window, _| window.activate_window());
     record(cx);
@@ -1280,7 +1308,7 @@ fn each_end_of_the_recording_returns_the_keys_to_the_menus(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn a_failed_recording_keeps_the_shortcut(cx: &mut TestAppContext) {
-    let (fixture, _preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    let (fixture, _preferences, cx) = open_preferences(Page::Shortcuts, cx);
     fixture.mac.state.borrow_mut().can_record = false;
     let before = settings(cx);
     click("Shortcut for Reading", cx);
@@ -1291,12 +1319,13 @@ fn a_failed_recording_keeps_the_shortcut(cx: &mut TestAppContext) {
     // The next recording succeeds.
     fixture.mac.state.borrow_mut().can_record = true;
     click("Shortcut for Reading", cx);
+    assert!(fixture.mac.press(KeyPress::Other));
     assert!(control("recording error", cx).is_none());
 }
 
 #[gpui_kit::test]
 fn the_settings_show_the_active_shortcuts_of_macos(cx: &mut TestAppContext) {
-    let (fixture, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    let (fixture, preferences, cx) = open_preferences(Page::Shortcuts, cx);
     let set = |texts: &[&str], cx: &mut VisualTestContext| {
         let shortcuts = texts.iter().map(|text| text.parse().unwrap()).collect();
         fixture.mac.state.borrow_mut().system_shortcuts = Ok(shortcuts);
@@ -1337,7 +1366,7 @@ fn the_settings_show_the_active_shortcuts_of_macos(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_settings_explain_unknown_shortcuts_of_macos(cx: &mut TestAppContext) {
-    let (fixture, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    let (fixture, preferences, cx) = open_preferences(Page::Shortcuts, cx);
     assert!(control("unknown shortcuts", cx).is_none());
     fixture.mac.state.borrow_mut().system_shortcuts = Err(Error::SystemShortcuts(-108));
     preferences.update(cx, |this, cx| this.update_system_shortcuts(cx));
@@ -1347,7 +1376,7 @@ fn the_settings_explain_unknown_shortcuts_of_macos(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_settings_rename_and_delete_a_desk(cx: &mut TestAppContext) {
-    let (_, _, cx) = open_preferences(Tab::Desks, cx);
+    let (_, _, cx) = open_preferences(Page::Desks, cx);
     let names = |cx: &mut VisualTestContext| -> Vec<String> {
         settings(cx)
             .desks
@@ -1355,8 +1384,8 @@ fn the_settings_rename_and_delete_a_desk(cx: &mut TestAppContext) {
             .map(|desk| desk.name)
             .collect()
     };
-    // The keys pass the three tabs.
-    cx.simulate_keystrokes("tab tab tab tab cmd-a");
+    // The first key moves the focus to the list of the pages.
+    cx.simulate_keystrokes("tab tab cmd-a");
     cx.simulate_input("Office");
     assert_eq!(names(cx), ["Office", "Reading"]);
     // An empty name and the name of another desk stay in the field.
