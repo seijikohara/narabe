@@ -9,12 +9,13 @@ use std::rc::Rc;
 use gpui_kit::{
     App, Bounds, Context, Div, Hsla, KeyDownEvent, Pixels, Role, SharedString, TextAlign, TextRun,
     Toggled, canvas, component::ActiveTheme as _, div, fill, point, prelude::*, px, size,
+    transparent_black,
 };
 use narabe_core::{DesktopSize, Display, SizeRange};
 
 use crate::{
     theme::tabular_digits,
-    ui::components::{control, note, section_title},
+    ui::components::{note, section_title},
 };
 
 use super::{
@@ -94,6 +95,9 @@ impl Panel {
     }
 
     /// Creates the row of letters.
+    ///
+    /// The radio group of the library shows a text next to each circle. It has no
+    /// preview, which the pointer and the arrow keys show here before a change.
     fn steps(
         &self,
         display: &Display,
@@ -173,7 +177,17 @@ impl Panel {
             })
             .collect();
         let sizes: Rc<[DesktopSize]> = sizes.into();
-        control("steps", Role::RadioGroup, "Text size", cx)
+        let focus_ring = cx.theme().ring;
+        div()
+            .id("steps")
+            // The tests find the row by its name.
+            .debug_selector(|| "Text size".to_owned())
+            .role(Role::RadioGroup)
+            .aria_label("Text size")
+            .tab_index(0)
+            .border_1()
+            .border_color(transparent_black())
+            .focus_visible(move |style| style.border_color(focus_ring))
             .relative()
             .flex()
             .h(STEPS_HEIGHT)

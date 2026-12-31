@@ -1,4 +1,6 @@
 //! The number and the name of each display, in its middle.
+//!
+//! The library has no component that appears on several displays.
 
 use std::time::Duration;
 

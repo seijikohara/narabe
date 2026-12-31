@@ -2,6 +2,9 @@
 //!
 //! The panel behaves like a menu. It gets the keyboard focus, but the app of the
 //! user stays active. It closes when the user clicks somewhere else.
+//!
+//! The popover of the library stays inside a window. The panel needs its own
+//! window, because the icon in the menu bar belongs to no window.
 
 use std::time::{Duration, Instant};
 

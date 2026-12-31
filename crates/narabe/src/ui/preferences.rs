@@ -37,9 +37,7 @@ use crate::{
     settings::{Command, Settings, ShortcutTarget, change, standard_use},
     theme::{BODY, TITLE, follow_appearance},
     ui::{
-        components::{
-            BUILD, DISABLED_OPACITY, VERSION, button, control_text, icon_button, note, window_root,
-        },
+        components::{BUILD, VERSION, button, control_text, icon_button, note, window_root},
         confirmation::ANSWER_FIRST,
     },
     windows,
@@ -50,6 +48,8 @@ const SIDEBAR_WIDTH: Pixels = px(160.);
 /// The width of the field for a shortcut.
 const SHORTCUT_WIDTH: Pixels = px(132.);
 const NAME_WIDTH: Pixels = px(240.);
+/// The opacity of the text of a switch that the user cannot change now.
+const DISABLED_OPACITY: f32 = 0.45;
 /// The name of the setting that starts the app at login.
 pub(super) const LOGIN_ITEM_NAME: &str = "Start at login";
 

@@ -17,7 +17,7 @@ use crate::{
     assets::IconName,
     settings::Settings,
     ui::{
-        components::{CONTROL_HEIGHT, button, control_text, explained, icon, note, section_title},
+        components::{button, control_text, explained, icon, note, section_title},
         confirmation::ANSWER_FIRST,
     },
 };
@@ -27,6 +27,8 @@ use super::{PADDING, Panel};
 /// The height of a longer list, which scrolls. Half of a row shows that the list
 /// continues.
 const MAXIMUM_HEIGHT: Pixels = px(5.5 * 28.);
+/// The header keeps its height without the button.
+const HEADER_HEIGHT: Pixels = px(26.);
 const ROW_HEIGHT: Pixels = px(28.);
 /// The icon in a row is below the title, so the hover color needs this space.
 const ROW_INSET: Pixels = px(6.);
@@ -57,7 +59,7 @@ impl Panel {
             .flex()
             .items_center()
             .justify_between()
-            .h(CONTROL_HEIGHT)
+            .h(HEADER_HEIGHT)
             .child(section_title("Desks"))
             .when(self.new_desk.is_none(), |this| this.child(save));
         div()

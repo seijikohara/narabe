@@ -1,4 +1,7 @@
 //! A short message at the lower edge of the display.
+//!
+//! The notifications of the library need an open window. The app usually has none
+//! when a shortcut or an address causes a message.
 
 use std::{fmt::Display, time::Duration};
 

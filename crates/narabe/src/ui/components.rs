@@ -1,8 +1,7 @@
 //! Stateless building blocks that several windows use.
 
 use gpui_kit::{
-    AnyView, App, Div, ElementId, FontWeight, Hsla, MouseButton, Pixels, Role, SharedString,
-    Stateful, Window,
+    AnyView, App, Div, ElementId, FontWeight, Hsla, Pixels, SharedString, Stateful, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -29,20 +28,12 @@ pub const VERSION: &str = match option_env!("NARABE_VERSION") {
 /// Identifies the build. `script/bundle` passes the value to the compiler.
 pub const BUILD: Option<&str> = option_env!("NARABE_BUILD");
 
-/// The height of buttons.
-pub const CONTROL_HEIGHT: Pixels = px(26.);
 /// The largest width of a tooltip. A longer text has several lines, because a
 /// window does not show anything outside its edges.
 const TOOLTIP_WIDTH: Pixels = px(280.);
 
-/// The opacity of a control that the user cannot use now.
-pub const DISABLED_OPACITY: f32 = 0.45;
 /// The opacity of the shadow below messages.
 const SHADOW_OPACITY: f32 = 0.3;
-
-/// Prevents a button from passing the Space key to the key bindings of the
-/// window.
-const BUTTON_CONTEXT: &str = "Button";
 
 /// Creates the root element of a window, with the commands and the text style
 /// that every window has.
@@ -123,32 +114,6 @@ pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-/// Creates the base of a control that reacts to clicks, Return, and Space.
-///
-/// Every control has a name for screen readers and a visible focus ring.
-pub fn control(
-    id: impl Into<ElementId>,
-    role: Role,
-    label: impl Into<SharedString>,
-    cx: &App,
-) -> Stateful<Div> {
-    let focus_ring = cx.theme().ring;
-    let label = label.into();
-    div()
-        .id(id)
-        // The tests find a control by its name.
-        .debug_selector(|| label.to_string())
-        .role(role)
-        .aria_label(label)
-        .key_context(BUTTON_CONTEXT)
-        .tab_index(0)
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
-        .focus_visible(move |style| style.border_color(focus_ring))
-        // In the title bar, the event would also move the window.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-}
-
 /// Returns the content for the `tooltip` method of an element. A long text has
 /// several lines.
 pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
@@ -160,7 +125,10 @@ pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) 
     }
 }
 
-/// Creates a surface that appears above other content.
+/// Creates the surface of a message or a sign.
+///
+/// The notifications of the library appear only inside a window of the app. A
+/// message and a sign appear on a display without another window.
 pub fn floating(cx: &App) -> Div {
     let theme = cx.theme();
     div()

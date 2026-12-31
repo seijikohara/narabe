@@ -3,6 +3,8 @@
 //! The drawing has the real proportions of the displays. The sheet below it has a
 //! grid of ten centimeters. Each display contains a letter in the size that a
 //! text has there now, so the user sees which displays match.
+//!
+//! The library has no component for a drawing whose parts the user moves.
 
 use std::collections::BTreeSet;
 
