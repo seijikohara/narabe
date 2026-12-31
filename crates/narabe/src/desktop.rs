@@ -283,16 +283,20 @@ impl Desktop {
         self.worker.read();
     }
 
-    /// Darkens the images again after a display gets another color profile.
+    /// Darkens the images again after a display gets another color profile. If macOS
+    /// rejected the saved dimming of an image, its next reading starts another attempt.
     pub fn restore_images(&self) {
         self.worker.restore();
+        if self.brightness.values().any(lacks_dimming) {
+            self.worker.read();
+        }
     }
 
     /// Darkens the images again after the Mac wakes up, and checks the connections
     /// to the displays. macOS does not report a change of the displays after each
     /// sleep.
     pub fn wake_up(&self) {
-        self.restore_images();
+        self.worker.restore();
         self.worker.read();
     }
 
@@ -635,10 +639,12 @@ impl Desktop {
     }
 
     /// Saves which images of the connected displays are dark. Another method needs
-    /// no saved value, because the display keeps its brightness itself.
+    /// no saved value, because the display keeps its brightness itself. A dimming that
+    /// macOS rejected keeps its saved value for the next attempt.
     fn save_dimming(&self, cx: &mut App) {
         settings::change(cx, |settings| {
-            for reading in self.brightness.values() {
+            let readings = self.brightness.values();
+            for reading in readings.filter(|reading| !lacks_dimming(reading)) {
                 let level = reading
                     .level
                     .filter(|_| reading.method == BrightnessMethod::Image)
@@ -779,7 +785,7 @@ impl Desktop {
         if self.connected != before {
             self.worker.connect(self.displays.clone());
         }
-        self.worker.restore();
+        self.restore_images();
         let has_other_displays = !self.connected.keys().eq(before.keys());
         let is_first_reading = mem::take(&mut self.waits_for_first_reading);
         match &mut self.trial {
@@ -879,6 +885,15 @@ impl Desktop {
             self.brightness.insert(reading.key.clone(), reading);
         }
         self.restore_dimming(cx);
+        // The next reading can start another attempt. An attempt for each rejection
+        // would never end.
+        for reading in self
+            .brightness
+            .values()
+            .filter(|reading| lacks_dimming(reading))
+        {
+            self.dimmed_before.remove(&reading.key);
+        }
         for (key, steps) in mem::take(&mut self.waiting_steps) {
             self.apply_steps(&key, &steps, cx);
         }
@@ -1017,6 +1032,13 @@ impl Desktop {
         }
         .ok_or_else(|| "The display is not connected".to_owned())
     }
+}
+
+/// Returns whether macOS rejected the dimming of an image that is not dark.
+fn lacks_dimming(reading: &Reading) -> bool {
+    reading.method == BrightnessMethod::Image
+        && reading.last_change == LastChange::Rejected
+        && reading.level.and_then(DimmedLevel::new).is_none()
 }
 
 fn identifiers(displays: &[Display]) -> BTreeMap<DisplayKey, u32> {

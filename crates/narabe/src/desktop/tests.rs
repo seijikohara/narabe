@@ -842,6 +842,38 @@ fn the_app_darkens_an_image_again_after_a_start(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
+    use brightness::Command::{Change, Read, Restore};
+    let mut fixture = start_with_dimming(cx);
+    let saved = [(key(RIGHT), 0.25)];
+    let dimming = Change(DisplayBrightness {
+        key: key(RIGHT),
+        level: 0.25,
+    });
+    assert_eq!(fixture.mac.commands(), [dimming.clone()]);
+    let mut rejection = fixtures::readings();
+    rejection[1].level = Some(1.);
+    rejection[1].last_change = LastChange::Rejected;
+    for _ in 0..2 {
+        fixture.readings.unbounded_send(rejection.clone()).unwrap();
+        fixture.advance(SAVE_DELAY);
+        assert_eq!(fixture.saved_dimming(), saved);
+        assert_eq!(fixture.mac.commands(), [], "the attempts have a pause");
+
+        // The method can be another one now, so the attempt needs a reading.
+        fixture.update(|desktop, _| desktop.restore_images());
+        assert_eq!(fixture.mac.commands(), [Restore, Read]);
+        fixture.read(BrightnessMethod::Image, 1.);
+        assert_eq!(fixture.mac.commands(), [dimming.clone()]);
+    }
+    fixture.read(BrightnessMethod::Image, 0.25);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), saved);
+    fixture.update(|desktop, _| desktop.restore_images());
+    assert_eq!(fixture.mac.commands(), [Restore]);
+}
+
+#[gpui::test]
 fn a_request_before_the_first_reading_replaces_the_saved_dimming(cx: &mut TestAppContext) {
     let mut fixture = Fixture::with_readings(settings_with_dimming(), Vec::new(), cx);
     fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.75, cx));
