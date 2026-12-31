@@ -3,9 +3,13 @@
 //! The tests replace them, because a test must not change the displays of the
 //! user.
 
+use std::any::Any;
+
+use futures_channel::mpsc::UnboundedSender;
 use narabe_core::{Display, Layout, LengthUnit};
 use narabe_macos::{
-    BrightnessControl, BrightnessMethod, Error, HotKeyError, HotKeys, Lifetime, Shortcut,
+    BrightnessControl, BrightnessMethod, Error, HotKeyError, HotKeys, KeyMonitor, KeyPress,
+    Lifetime, Shortcut,
 };
 
 /// Reads the displays and changes their arrangement.
@@ -26,6 +30,9 @@ pub trait System {
     fn length_unit(&self) -> LengthUnit;
     /// Returns the active shortcuts from the System Settings.
     fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error>;
+    /// Sends the pressed keys to the recording and not to the menus of the app. The
+    /// menus get the keys again when the returned value is dropped.
+    fn record_keys(&self, keys: UnboundedSender<KeyPress>) -> Result<Box<dyn Any>, Error>;
 }
 
 /// Changes the brightness of one display. The worker thread owns the values.
@@ -77,6 +84,14 @@ impl System for ThisMac {
 
     fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
         narabe_macos::system_shortcuts()
+    }
+
+    fn record_keys(&self, keys: UnboundedSender<KeyPress>) -> Result<Box<dyn Any>, Error> {
+        let monitor = KeyMonitor::new(move |press| {
+            // The recording can end before macOS removes the monitor.
+            let _ = keys.unbounded_send(press);
+        })?;
+        Ok(Box::new(monitor))
     }
 }
 

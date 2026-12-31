@@ -1,13 +1,14 @@
 //! The window with the settings.
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::{any::Any, collections::BTreeMap, rc::Rc};
 
+use futures_channel::mpsc::unbounded;
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render, Role, SharedString, Size,
-    Subscription, Window, div, prelude::*, px, size,
+    App, Context, Div, Entity, FocusHandle, Pixels, Render, Role, SharedString, Size, Subscription,
+    Task, Window, div, prelude::*, px, size,
 };
 use narabe_core::Desk;
-use narabe_macos::{Error, LoginItemStatus, Shortcut};
+use narabe_macos::{Error, KeyPress, LoginItemStatus, Shortcut};
 
 use crate::{
     actions::{CloseWindow, OpenWebsite},
@@ -56,12 +57,21 @@ impl Tab {
     }
 }
 
+/// Waits for the new shortcut of a command or of a desk. The menus of the app get
+/// the keys again when the value is dropped.
+struct Recording {
+    target: ShortcutTarget,
+    _keys: Box<dyn Any>,
+    _task: Task<()>,
+}
+
 /// The view of the settings.
 pub struct Preferences {
     focus: FocusHandle,
     tab: Tab,
-    /// The command or the desk that waits for a new shortcut.
-    recording: Option<ShortcutTarget>,
+    recording: Option<Recording>,
+    /// The reason why the last recording did not start.
+    recording_error: Option<SharedString>,
     /// The command or the desk that got a shortcut of another one, and the
     /// explanation.
     replacement: Option<(ShortcutTarget, SharedString)>,
@@ -93,6 +103,7 @@ impl Preferences {
             focus,
             tab: Tab::General,
             recording: None,
+            recording_error: None,
             replacement: None,
             system_shortcuts: Desktop::shared(cx).read(cx).system_shortcuts(),
             names: BTreeMap::new(),
@@ -115,7 +126,7 @@ impl Preferences {
                 }),
                 // The shortcuts must work again after the window closes.
                 cx.on_release(|this, cx| {
-                    if this.recording.is_some() {
+                    if this.recording.take().is_some() {
                         menu_bar::resume_shortcuts(cx);
                     }
                 }),
@@ -128,14 +139,33 @@ impl Preferences {
         self.tab = tab;
         self.deleting = None;
         self.replacement = None;
+        self.recording_error = None;
         cx.notify();
     }
 
     fn record(&mut self, target: ShortcutTarget, window: &mut Window, cx: &mut Context<Self>) {
-        self.recording = Some(target);
+        self.stop_recording(cx);
         self.replacement = None;
+        self.recording_error = None;
         self.focus.focus(window, cx);
-        menu_bar::suspend_shortcuts(cx);
+        let (sender, mut presses) = unbounded();
+        match Desktop::shared(cx).read(cx).record_keys(sender) {
+            Ok(keys) => {
+                let task = cx.spawn(async move |this, cx| {
+                    while let Ok(press) = presses.recv().await {
+                        // The recording ends with the window.
+                        let _ = this.update(cx, |this, cx| this.on_key_press(press, cx));
+                    }
+                });
+                self.recording = Some(Recording {
+                    target,
+                    _keys: keys,
+                    _task: task,
+                });
+                menu_bar::suspend_shortcuts(cx);
+            }
+            Err(error) => self.recording_error = Some(error.to_string().into()),
+        }
         cx.notify();
     }
 
@@ -146,8 +176,8 @@ impl Preferences {
         }
     }
 
-    /// Ends the innermost activity, or closes the window. The keys of the window
-    /// work before the recording gets them.
+    /// Ends the innermost activity, or closes the window. During a recording, the user
+    /// selects the menu item with the pointer.
     fn on_close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
         if self.recording.is_some() {
             self.stop_recording(cx);
@@ -158,27 +188,18 @@ impl Preferences {
         }
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.recording.is_none() {
-            return;
-        }
-        cx.stop_propagation();
-        let key = event.keystroke.key.as_str();
-        let has_modifiers = event.keystroke.modifiers.modified();
-        match (key, has_modifiers) {
-            ("backspace" | "delete", false) => self.finish_recording(None, cx),
-            // The user can have pressed only a part of the shortcut.
-            _ => {
-                if let Some(shortcut) = Shortcut::from_current_event() {
-                    self.finish_recording(Some(shortcut), cx);
-                }
-            }
+    fn on_key_press(&mut self, press: KeyPress, cx: &mut Context<Self>) {
+        match press {
+            KeyPress::Cancel => self.stop_recording(cx),
+            KeyPress::Remove => self.finish_recording(None, cx),
+            KeyPress::Shortcut(shortcut) => self.finish_recording(Some(shortcut), cx),
+            KeyPress::Other => {}
         }
     }
 
     /// Saves the new shortcut, and explains which command loses it.
-    pub(super) fn finish_recording(&mut self, shortcut: Option<Shortcut>, cx: &mut Context<Self>) {
-        let Some(target) = self.recording.take() else {
+    fn finish_recording(&mut self, shortcut: Option<Shortcut>, cx: &mut Context<Self>) {
+        let Some(Recording { target, .. }) = self.recording.take() else {
             return;
         };
         let settings = cx.global::<Settings>();
@@ -370,6 +391,11 @@ impl Preferences {
                 )
                 .pt_4(),
             )
+            .children(self.recording_error.clone().map(|error| {
+                note(error, theme)
+                    .debug_selector(|| "recording error".to_owned())
+                    .text_color(theme.critical)
+            }))
             .children(self.system_shortcuts.as_ref().err().map(|error| {
                 let text = format!("{error}. Narabe cannot find shortcuts that macOS also uses.");
                 note(text, theme)
@@ -386,7 +412,8 @@ impl Preferences {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Div {
-        let is_recording = self.recording == Some(target);
+        let mut recording = self.recording.iter();
+        let is_recording = recording.any(|recording| recording.target == target);
         let shortcut: Option<Shortcut> = shortcut.and_then(|text| text.parse().ok());
         let text = match (is_recording, shortcut) {
             (true, _) => "Press the keys".to_owned(),
@@ -584,7 +611,6 @@ impl Render for Preferences {
             .bg(theme.panel)
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_close))
-            .capture_key_down(cx.listener(Self::on_key_down))
             .flex()
             .flex_col()
             .child(div().flex().flex_none().justify_center().py_4().child(tabs))

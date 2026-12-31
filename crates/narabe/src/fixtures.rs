@@ -2,8 +2,9 @@
 //! documentation.
 
 use std::{
+    any::Any,
     cell::RefCell,
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::mpsc::{Receiver, channel},
 };
 
@@ -13,7 +14,7 @@ use narabe_core::{
     Desk, DesktopSize, Display, DisplayKey, Layout, LengthUnit, Mode, ModeKey, PhysicalSize,
     Placement, Point, RefreshRate,
 };
-use narabe_macos::{BrightnessMethod, Error, Lifetime, Shortcut};
+use narabe_macos::{BrightnessMethod, Error, KeyPress, Lifetime, Shortcut};
 
 use crate::{
     brightness::{Command, LastChange, Reading, Worker},
@@ -52,6 +53,10 @@ pub struct MacState {
     pub length_unit: LengthUnit,
     /// The active shortcuts from the System Settings.
     pub system_shortcuts: Result<Vec<Shortcut>, Error>,
+    /// Whether macOS reports the pressed keys.
+    pub can_record: bool,
+    /// The current recording of the keys.
+    recording: Weak<UnboundedSender<KeyPress>>,
 }
 
 /// A handle to the fake Mac. All copies share one state.
@@ -114,6 +119,16 @@ impl System for FakeMac {
     fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
         self.state.borrow().system_shortcuts.clone()
     }
+
+    fn record_keys(&self, keys: UnboundedSender<KeyPress>) -> Result<Box<dyn Any>, Error> {
+        let mut state = self.state.borrow_mut();
+        if !state.can_record {
+            return Err(Error::KeyMonitor);
+        }
+        let recording = Rc::new(keys);
+        state.recording = Rc::downgrade(&recording);
+        Ok(Box::new(recording))
+    }
 }
 
 impl MacState {
@@ -148,6 +163,8 @@ impl FakeMac {
                 can_restore: true,
                 length_unit: LengthUnit::Inches,
                 system_shortcuts: Ok(Vec::new()),
+                can_record: true,
+                recording: Weak::new(),
             })),
             commands: Rc::default(),
         }
@@ -163,6 +180,12 @@ impl FakeMac {
         let desktop = cx.new(|cx| Desktop::new(system, Worker::from(commands), readings, cx));
         Desktop::share(desktop.clone(), cx);
         (desktop, sender)
+    }
+
+    /// Presses a key. Returns whether a recording gets it, and not the menus.
+    pub fn press(&self, press: KeyPress) -> bool {
+        let recording = self.state.borrow().recording.upgrade();
+        recording.is_some_and(|keys| keys.unbounded_send(press).is_ok())
     }
 
     /// Returns the commands for the thread since the last call.

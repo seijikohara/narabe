@@ -346,9 +346,9 @@ The page shows a note below a shortcut in these cases:
 Narabe reads the active shortcuts of macOS when you open the settings, and again when you return to the window.
 macOS does not report the shortcuts of the Apple menu, so the page shows no note for them. For example, <kbd>⌃⌘Q</kbd> locks the screen.
 
-> [!NOTE]
-> The shortcuts in the menus of Narabe work first, also while you record a shortcut.
-> For example, <kbd>⌘Q</kbd> quits Narabe, and <kbd>⌘H</kbd> hides it.
+While the field shows **Press the keys**, the menus of Narabe do not react to the keyboard.
+For example, <kbd>⌘Q</kbd> becomes the new shortcut, and Narabe does not quit.
+The recording also ends when you select another page, another app, or **Close** in the menu.
 
 ### Desks
 

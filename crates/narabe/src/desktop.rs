@@ -1,6 +1,7 @@
 //! The state of the app: the displays, their brightness, and the last change.
 
 use std::{
+    any::Any,
     collections::{BTreeMap, BTreeSet},
     mem,
     time::{Duration, Instant},
@@ -13,7 +14,7 @@ use narabe_core::{
     Layout, LengthUnit, ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for,
     labels, match_text_sizes,
 };
-use narabe_macos::{BrightnessMethod, Error, Lifetime, Shortcut, pointer_display};
+use narabe_macos::{BrightnessMethod, Error, KeyPress, Lifetime, Shortcut, pointer_display};
 
 use crate::{
     brightness::{LastChange, Reading, Worker},
@@ -310,6 +311,15 @@ impl Desktop {
     /// Returns the active shortcuts of macOS.
     pub fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
         self.system.system_shortcuts()
+    }
+
+    /// Sends the pressed keys to the recording of a shortcut until the returned value
+    /// is dropped.
+    pub fn record_keys(
+        &self,
+        keys: mpsc::UnboundedSender<KeyPress>,
+    ) -> Result<Box<dyn Any>, Error> {
+        self.system.record_keys(keys)
     }
 
     /// Replaces the size that a display reports. `None` restores the reported size.

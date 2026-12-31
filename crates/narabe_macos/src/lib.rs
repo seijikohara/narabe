@@ -10,6 +10,7 @@ mod defaults;
 mod displays;
 mod error;
 mod hotkey;
+mod key_monitor;
 mod login_item;
 mod private;
 mod status_item;
@@ -23,6 +24,7 @@ pub use defaults::{read_text, write_text};
 pub use displays::{displays, follow_color_profiles, follow_displays, follow_wake_ups};
 pub use error::Error;
 pub use hotkey::{HotKeyError, HotKeys, Shortcut};
+pub use key_monitor::{KeyMonitor, KeyPress};
 pub use login_item::{
     LoginItemStatus, add_login_item, login_item_status, open_login_item_settings, remove_login_item,
 };

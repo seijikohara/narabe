@@ -10,7 +10,7 @@ use gpui::{
 use narabe_core::{
     Display, DisplayBrightness, DisplayKey, Layout, LengthUnit, RefreshRate, TRIAL_TIME,
 };
-use narabe_macos::{Error, Lifetime, LoginItemStatus};
+use narabe_macos::{Error, KeyPress, Lifetime, LoginItemStatus};
 
 use crate::{
     actions,
@@ -1155,24 +1155,96 @@ fn the_switch_changes_the_login_item(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_new_shortcut_replaces_another_one(cx: &mut TestAppContext) {
-    let (_, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    let (fixture, _, cx) = open_preferences(Tab::Shortcuts, cx);
     let shortcut = "⌃⌥⌘M".parse().unwrap();
-    click("Shortcut for Reading", cx);
-    preferences.update(cx, |this, cx| this.finish_recording(Some(shortcut), cx));
+    let record = |press, cx: &mut VisualTestContext| {
+        click("Shortcut for Reading", cx);
+        assert!(fixture.mac.press(press));
+        cx.run_until_parked();
+    };
+    record(KeyPress::Shortcut(shortcut), cx);
     assert_eq!(settings(cx).target(shortcut), Some(ShortcutTarget::Desk(2)));
 
     // Escape keeps the shortcut, and Delete removes it.
-    click("Shortcut for Reading", cx);
-    cx.simulate_keystrokes("escape");
+    record(KeyPress::Cancel, cx);
     assert_eq!(settings(cx).target(shortcut), Some(ShortcutTarget::Desk(2)));
-    click("Shortcut for Reading", cx);
-    cx.simulate_keystrokes("backspace");
+    record(KeyPress::Remove, cx);
     assert_eq!(settings(cx).target(shortcut), None);
     assert!(
         !settings(cx)
             .shortcuts
             .contains_key(&settings::Command::MatchTextSizes)
     );
+}
+
+#[gpui::test]
+fn the_recording_waits_for_a_complete_shortcut(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_preferences(Tab::Shortcuts, cx);
+    let quit = "⌘Q".parse().unwrap();
+    // Without a recording, the menus get the keys.
+    assert!(!fixture.mac.press(KeyPress::Shortcut(quit)));
+    click("Shortcut for Reading", cx);
+    assert!(fixture.mac.press(KeyPress::Other));
+    cx.run_until_parked();
+    assert!(fixture.mac.press(KeyPress::Shortcut(quit)));
+    // Only the first shortcut counts.
+    let late = "⌘W".parse().unwrap();
+    assert!(fixture.mac.press(KeyPress::Shortcut(late)));
+    cx.run_until_parked();
+    assert_eq!(settings(cx).target(quit), Some(ShortcutTarget::Desk(2)));
+    assert_eq!(settings(cx).target(late), None);
+    assert!(!fixture.mac.press(KeyPress::Other));
+}
+
+#[gpui::test]
+fn each_end_of_the_recording_returns_the_keys_to_the_menus(cx: &mut TestAppContext) {
+    let (fixture, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    let is_recording = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        fixture.mac.press(KeyPress::Other)
+    };
+    let record = |cx: &mut VisualTestContext| {
+        click("Shortcut for Reading", cx);
+        assert!(is_recording(cx));
+    };
+    record(cx);
+    fixture.mac.press(KeyPress::Cancel);
+    assert!(!is_recording(cx));
+
+    // The user selects the menu item with the pointer.
+    record(cx);
+    cx.dispatch_action(actions::CloseWindow);
+    assert!(!is_recording(cx));
+
+    record(cx);
+    preferences.update(cx, |this, cx| this.show_tab(Tab::Shortcuts, cx));
+    assert!(!is_recording(cx));
+
+    cx.update(|window, _| window.activate_window());
+    record(cx);
+    cx.deactivate_window();
+    assert!(!is_recording(cx));
+
+    record(cx);
+    drop(preferences);
+    cx.update(|window, _| window.remove_window());
+    assert!(!is_recording(cx));
+}
+
+#[gpui::test]
+fn a_failed_recording_keeps_the_shortcut(cx: &mut TestAppContext) {
+    let (fixture, _preferences, cx) = open_preferences(Tab::Shortcuts, cx);
+    fixture.mac.state.borrow_mut().can_record = false;
+    let before = settings(cx);
+    click("Shortcut for Reading", cx);
+    assert!(!fixture.mac.press(KeyPress::Other));
+    assert!(cx.debug_bounds("recording error").is_some());
+    assert_eq!(settings(cx), before);
+
+    // The next recording succeeds.
+    fixture.mac.state.borrow_mut().can_record = true;
+    click("Shortcut for Reading", cx);
+    assert!(cx.debug_bounds("recording error").is_none());
 }
 
 #[gpui::test]
