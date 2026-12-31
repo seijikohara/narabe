@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use futures_channel::mpsc::UnboundedSender;
 use gpui_kit::{
-    Action, App, Bounds, Context, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels,
-    Point, Render, Size, TestAppContext, VisualTestContext, Window,
+    Action, App, Bounds, Context, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    MouseButton, Pixels, Point, Render, Size, TestAppContext, VisualTestContext, Window,
     base::Root,
     component::input,
     point,
@@ -141,6 +141,19 @@ fn press(key: &'static str, cx: &mut VisualTestContext) {
     cx.simulate_event(KeyUpEvent { keystroke });
 }
 
+/// Repeats a key that is already down, and releases the key.
+fn hold_and_release(key: &'static str, cx: &mut VisualTestContext) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    for _ in 0..3 {
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+    }
+    cx.simulate_event(KeyUpEvent { keystroke });
+}
+
 fn press_and_move(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) {
     let modifiers = Modifiers::default();
     cx.simulate_mouse_move(from, None, modifiers);
@@ -239,6 +252,36 @@ fn the_keys_select_a_size_in_the_list(cx: &mut TestAppContext) {
     let current = sizes.iter().position(|size| size.width == 1_920).unwrap();
     assert_eq!(width(&fixture.trial(), LEFT), sizes[current + 1].width);
     assert!(control("1024 × 768", cx).is_none());
+}
+
+#[gpui_kit::test]
+fn a_held_key_changes_the_size_only_once(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    // The keys pass the three displays.
+    cx.simulate_keystrokes("tab tab tab tab");
+    press("enter", cx);
+    cx.simulate_keystrokes("down enter");
+    // The repetitions open the list again, and select the size that is now current.
+    hold_and_release("enter", cx);
+    fixture.trial();
+}
+
+#[gpui_kit::test]
+fn a_held_key_repeats_in_a_text_field(cx: &mut TestAppContext) {
+    let (_, _, cx) = open_preferences(Page::Desks, cx);
+    cx.simulate_keystrokes("tab tab cmd-a");
+    cx.simulate_input("A");
+    let is_prevented = cx.update(|window, cx| {
+        let event = KeyDownEvent {
+            keystroke: Keystroke::parse("space").unwrap(),
+            is_held: true,
+            prefer_character_input: false,
+        };
+        window
+            .dispatch_event(gpui_kit::PlatformInput::KeyDown(event), cx)
+            .default_prevented
+    });
+    assert!(!is_prevented);
 }
 
 #[gpui_kit::test]
@@ -922,6 +965,19 @@ fn return_keeps_the_arrangement(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_held_key_does_not_answer_the_question(cx: &mut TestAppContext) {
+    let (fixture, _, _, cx) = open_question(cx);
+    // The key selected the new arrangement, and the question appeared while the key
+    // was down.
+    for key in ["enter", "space"] {
+        hold_and_release(key, cx);
+        assert_eq!(fixture.requests(), [], "{key}");
+    }
+    press("enter", cx);
+    assert_eq!(fixture.requests().len(), 1);
+}
+
+#[gpui_kit::test]
 fn escape_and_the_button_restore_the_earlier_arrangement(cx: &mut TestAppContext) {
     let (fixture, before, _, cx) = open_question(cx);
     cx.simulate_keystrokes("escape");
@@ -1497,6 +1553,27 @@ fn the_settings_rename_and_delete_a_desk(cx: &mut TestAppContext) {
     click("Delete desk", cx);
     click("Delete", cx);
     assert_eq!(names(cx), ["Readin"]);
+}
+
+#[gpui_kit::test]
+fn escape_works_after_a_button_or_a_field_disappears(cx: &mut TestAppContext) {
+    let (_, _, cx) = open_preferences(Page::Desks, cx);
+    // The keys pass the list of the pages and the name of the first desk.
+    cx.simulate_keystrokes("tab tab tab");
+    press("enter", cx);
+    assert!(control("Cancel", cx).is_some());
+    cx.simulate_keystrokes("escape");
+    assert!(control("Cancel", cx).is_none());
+
+    // The focus is in the name of the desk that disappears.
+    click("Name of the desk", cx);
+    click("Delete desk", cx);
+    click("Delete", cx);
+    assert_eq!(settings(cx).desks.len(), 1);
+    assert_eq!(cx.windows().len(), 1);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 0);
 }
 
 #[gpui_kit::test]

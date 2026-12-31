@@ -1,9 +1,10 @@
 //! Stateless building blocks that several windows use.
 
 use gpui_kit::{
-    AnyView, App, Div, ElementId, FontWeight, Hsla, Pixels, SharedString, Stateful, Window,
+    AnyView, App, Div, ElementId, FontWeight, Hsla, KeyDownEvent, Pixels, SharedString, Stateful,
+    Window,
     component::{
-        ActiveTheme as _, Icon, Sizable as _,
+        ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
         tooltip::Tooltip,
     },
@@ -44,6 +45,7 @@ const SHADOW_OPACITY: f32 = 0.3;
 pub fn window_root(cx: &App) -> Div {
     div()
         .key_context(WINDOW_CONTEXT)
+        .capture_key_down(ignore_held_click)
         .on_action(|_: &Minimize, window, _| window.minimize_window())
         .on_action(|_: &FocusNextControl, window, cx| window.focus_next(cx))
         .on_action(|_: &FocusPreviousControl, window, cx| window.focus_prev(cx))
@@ -51,6 +53,26 @@ pub fn window_root(cx: &App) -> Div {
         .text_color(cx.theme().foreground)
         .text_size(BODY)
         .line_height(relative(1.4))
+}
+
+/// Ignores the repetitions of a key that clicks a control.
+///
+/// A key can close a list or a window before the user releases the key. The
+/// repetitions must not click the control that then receives the focus, because
+/// the control can keep a new arrangement.
+fn ignore_held_click(event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
+    if !event.is_held {
+        return;
+    }
+    let is_click = match event.keystroke.key.as_str() {
+        "enter" => true,
+        // The key repeats the character in a text field.
+        "space" => !window.has_focused_input(cx),
+        _ => false,
+    };
+    if is_click {
+        window.prevent_default();
+    }
 }
 
 /// Draws an icon in one color.

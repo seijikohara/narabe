@@ -109,7 +109,7 @@ pub struct Preferences {
     pub(super) login_status: LoginItemStatus,
     /// The reason why the last change of the login item failed.
     pub(super) login_error: Option<SharedString>,
-    _subscriptions: [Subscription; 6],
+    _subscriptions: [Subscription; 7],
 }
 
 /// Shows the window with the settings.
@@ -139,6 +139,8 @@ impl Preferences {
                 follow_appearance(window, cx),
                 cx.observe_global::<Settings>(|_, cx| cx.notify()),
                 cx.observe(&Desktop::shared(cx), |_, _, cx| cx.notify()),
+                // The button and the name of a desk can disappear.
+                cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
                 cx.observe_window_activation(window, |this, window, cx| {
                     if window.is_window_active() {
                         this.update_login_status(cx);
