@@ -55,6 +55,11 @@ impl KeyMonitor {
     /// Starts to receive the keys. macOS calls `on_press` on the main thread.
     ///
     /// Do not drop the value in `on_press`, because macOS uses the function then.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the thread is not the main thread, or if macOS adds no
+    /// monitor.
     pub fn new(on_press: impl Fn(KeyPress) + 'static) -> Result<Self, Error> {
         MainThreadMarker::new().ok_or(Error::WrongThread)?;
         let block = RcBlock::new(move |event: NonNull<NSEvent>| {

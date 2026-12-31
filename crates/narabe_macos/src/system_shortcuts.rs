@@ -42,6 +42,10 @@ unsafe extern "C-unwind" {
 ///
 /// The list contains only the shortcuts that the app can record. It does not contain
 /// the shortcuts of the Apple menu, for example `⌃⌘Q`.
+///
+/// # Errors
+///
+/// Returns an error if the thread is not the main thread, or if macOS reports no list.
 pub fn system_shortcuts() -> Result<Vec<Shortcut>, Error> {
     MainThreadMarker::new().ok_or(Error::WrongThread)?;
     let mut list = None;
