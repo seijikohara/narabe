@@ -516,6 +516,108 @@ fn a_rejected_automatic_desk_has_no_success_message(cx: &mut TestAppContext) {
     assert_eq!(fixture.brightness_changes(), 0);
 }
 
+/// Starts the app while the right display is the main display. Returns also the
+/// current arrangement and the one of the desk.
+fn start_with_desk(
+    change: impl FnOnce(&mut Settings),
+    cx: &mut TestAppContext,
+) -> (Fixture<'_>, Layout, Layout) {
+    let mut settings = settings_with_desk();
+    settings.applies_desk_at_start = true;
+    change(&mut settings);
+    let desk = settings.desks[0].layout.clone();
+    let mut fixture = Fixture::new(settings, cx);
+    let mut current = desk.clone();
+    current.set_main(&key(RIGHT));
+    fixture.mac.state.borrow_mut().displays = displays_with(&current);
+    fixture.update(|desktop, cx| desktop.read_displays(cx));
+    (fixture, current, desk)
+}
+
+#[gpui::test]
+fn the_app_asks_about_the_desk_at_its_start(cx: &mut TestAppContext) {
+    let (mut fixture, _, desk) = start_with_desk(|_| (), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    assert_eq!(fixture.requests(), [(desk.clone(), Lifetime::UntilQuit)]);
+    let restored = Notice::Restored("Studio".to_owned());
+    assert_eq!(fixture.notices(), [Notice::TrialStarted, restored]);
+    // The answer also decides about the brightness.
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.3)]);
+
+    // The brightness of the desk does not return after the next change.
+    fixture.update(|desktop, cx| desktop.set_main(&key(BUILT_IN), cx));
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), []);
+}
+
+#[gpui::test]
+fn without_an_answer_the_desk_of_the_start_has_no_effect(cx: &mut TestAppContext) {
+    let (mut fixture, current, _) = start_with_desk(|_| (), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    fixture.advance(TRIAL_TIME * 2);
+    assert!(!fixture.has_trial());
+    assert_eq!(fixture.layout(), current);
+    fixture.update(|desktop, cx| desktop.set_main(&key(BUILT_IN), cx));
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), []);
+}
+
+#[gpui::test]
+fn the_desk_of_the_start_follows_the_settings(cx: &mut TestAppContext) {
+    let (mut fixture, _, desk) = start_with_desk(|_| (), cx);
+    let mut start = |change: fn(&mut Settings)| {
+        fixture.cx.update(|cx| settings::change(cx, change));
+        fixture.update(Desktop::apply_desk_at_start);
+        (fixture.requests(), fixture.brightness_levels())
+    };
+    let nothing = (Vec::new(), Vec::new());
+    assert_eq!(
+        start(|settings| settings.applies_desk_at_start = false),
+        nothing
+    );
+    // The user turned the automatic application of the desk off.
+    let is_manual = |settings: &mut Settings| {
+        settings.applies_desk_at_start = true;
+        settings.desks[0].is_automatic = false;
+    };
+    assert_eq!(start(is_manual), nothing);
+    let without_question = |settings: &mut Settings| {
+        settings.desks[0].is_automatic = true;
+        settings.asks_before_keeping = false;
+    };
+    let levels = vec![(key(RIGHT), 0.3)];
+    let requests = vec![(desk, Lifetime::Permanent)];
+    assert_eq!(start(without_question), (requests, levels.clone()));
+    // The displays already have the arrangement of the desk.
+    assert_eq!(start(|_| ()), (Vec::new(), levels));
+}
+
+#[gpui::test]
+fn a_rejected_desk_at_the_start_changes_nothing(cx: &mut TestAppContext) {
+    let (mut fixture, current, _) = start_with_desk(|_| (), cx);
+    fixture.reject_requests(true);
+    fixture.update(Desktop::apply_desk_at_start);
+    let message = Error::Arrangement(1_001).to_string();
+    assert_eq!(fixture.notices(), [Notice::Failed(message)]);
+    assert_eq!(fixture.brightness_levels(), []);
+    assert!(!fixture.has_trial());
+    assert_eq!(fixture.layout(), current);
+}
+
+#[gpui::test]
+fn the_desk_of_the_start_needs_its_displays(cx: &mut TestAppContext) {
+    let (mut fixture, current, _) = start_with_desk(|_| (), cx);
+    let others = displays_with(&part(&current, &[LEFT, BUILT_IN]));
+    fixture.mac.state.borrow_mut().displays = others;
+    fixture.update(|desktop, cx| desktop.read_displays(cx));
+    fixture.update(Desktop::apply_desk_at_start);
+    assert_eq!(fixture.requests(), []);
+    assert_eq!(fixture.notices(), []);
+}
+
 /// Presses the shortcuts for the brightness of the left display.
 fn press(fixture: &mut Fixture<'_>, steps: &[f32]) {
     for step in steps {

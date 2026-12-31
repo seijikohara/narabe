@@ -1096,6 +1096,8 @@ fn the_settings_have_three_tabs(cx: &mut TestAppContext) {
     let (_, _, cx) = open_preferences(Tab::General, cx);
     click("Ask before keeping a change", cx);
     assert!(!settings(cx).asks_before_keeping);
+    click("Apply the desk when Narabe starts", cx);
+    assert!(settings(cx).applies_desk_at_start);
     click("Shortcuts", cx);
     assert!(cx.debug_bounds("Shortcut for Brighter").is_some());
     click("Desks", cx);

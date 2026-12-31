@@ -25,7 +25,7 @@ It is a native app, written in Rust. [GPUI](https://gpui.rs) draws the windows o
 - **Equal text sizes:** Select the display with the correct text size. One click then changes the other displays to the closest size.
 - **Samples in real size:** Before a change, the panel shows a text in its new size. It also shows the height of the letters in millimeters.
 - **A drawing in real proportions:** Drag a display to move it, or use the keyboard for steps of one point.
-- **Desks:** Narabe saves the arrangement, the sizes, and the brightness under a name. It restores them when you connect the same displays again.
+- **Desks:** Narabe saves the arrangement, the sizes, and the brightness under a name. It restores them when you connect the same displays again, and also at its start if you turn on the setting.
 - **A way back:** After a change, Narabe asks whether you want to keep it. Without an answer, the earlier arrangement returns after 15 seconds.
 - **Brightness:** One slider for each display controls the backlight of a Mac or an external display. If a display does not support this, Narabe darkens the image.
 - **Commands for scripts:** A script changes the displays with an address such as `narabe://desk?name=Office`.
@@ -163,7 +163,6 @@ A closed panel needs no timer. Narabe then waits until macOS reports a change of
 
 - **Same displays:** You can apply a desk only while exactly its displays are connected. A MacBook with a closed lid is another combination.
 - **Short gaps:** If the same displays return within 10 seconds, they keep the arrangement that they had. Narabe does not apply their desk.
-- **Start of the app:** Narabe applies a desk automatically only when the connected displays change while it runs. It applies no desk at its own start.
 - **Shortcuts of macOS:** Narabe compares a shortcut with the active shortcuts in the System Settings. macOS does not report the shortcuts of the Apple menu, for example <kbd>⌃⌘Q</kbd> for the lock screen.
 
 ## Prior art

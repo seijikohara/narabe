@@ -76,6 +76,7 @@ pub fn run() {
             .detach();
         menu_bar::init(cx);
         follow_changes(&desktop, cx);
+        desktop.update(cx, Desktop::apply_desk_at_start);
         cx.spawn(async move |cx| handle_urls(urls, cx).await)
             .detach();
         if !is_complete {

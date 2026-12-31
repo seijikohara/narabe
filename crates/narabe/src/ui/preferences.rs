@@ -327,6 +327,13 @@ impl Preferences {
         } else {
             "Narabe keeps each change immediately. A display that shows no image stays dark."
         };
+        let applies_desk = switch(
+            "Apply the desk when Narabe starts",
+            settings.applies_desk_at_start,
+            theme,
+            |is_on, _, cx| change(cx, |settings| settings.applies_desk_at_start = is_on),
+        );
+        let applies_desk_note = "Narabe selects the same desk as when you connect the displays.";
         let version = match BUILD {
             Some(build) => format!("Narabe {VERSION} ({build})"),
             None => format!("Narabe {VERSION}"),
@@ -338,6 +345,11 @@ impl Preferences {
             .gap_4()
             .child(div().child(login).children(login_note))
             .child(div().child(asks).child(note(asks_note, theme)))
+            .child(
+                div()
+                    .child(applies_desk)
+                    .child(note(applies_desk_note, theme)),
+            )
             .child(div().flex_1())
             .child(
                 div()

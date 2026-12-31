@@ -204,7 +204,7 @@ These controls are not available during the question, because their effect is pe
 
 Narabe does not ask in these cases:
 
-- You apply a [desk](#save-an-arrangement-as-a-desk).
+- You apply a [desk](#save-an-arrangement-as-a-desk), or you connect its displays.
 - You change the brightness.
 - You turned off [**Ask before keeping a change**](#general).
 
@@ -268,8 +268,9 @@ A MacBook with a closed lid is another combination, because macOS turns its disp
 If several desks have the same displays, Narabe automatically applies the one that you saved last.
 To select another one, turn off [**Apply when these displays are connected**](#desks) for the desks that you saved later.
 
-Narabe applies a desk automatically only when the connected displays change while it runs.
-After the start of Narabe, click the desk in the panel if necessary.
+To apply the desk also when Narabe starts, turn on [**Apply the desk when Narabe starts**](#general).
+Narabe then [asks whether you want to keep the arrangement](#keep-or-revert-a-change), and changes the brightness after you click **Keep**.
+If the displays already have the arrangement of the desk, Narabe changes only the brightness and does not ask.
 
 If a display no longer offers its saved size, for example with another cable, it keeps its current size.
 
@@ -288,13 +289,14 @@ Narabe saves each change immediately. The window has three pages: **General**, *
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/settings-general-dark.png">
-  <img src="images/settings-general-light.png" alt="The page General with the start at login and the question before keeping a change" width="560">
+  <img src="images/settings-general-light.png" alt="The page General with the start at login, the question before keeping a change, and the desk at the start" width="560">
 </picture>
 
 | Setting | Values | Effect |
 | --- | --- | --- |
 | **Start at login** | On, **Off** | macOS starts Narabe when you log in |
 | **Ask before keeping a change** | **On**, Off | Narabe [asks after a change](#keep-or-revert-a-change). Without an answer, the earlier arrangement returns after 15 seconds. |
+| **Apply the desk when Narabe starts** | On, **Off** | Narabe applies the [desk](#save-an-arrangement-as-a-desk) of the connected displays at its start. It ignores a desk without **Apply when these displays are connected**. |
 
 Bold values are the defaults.
 The page also shows the version of Narabe. **Narabe on GitHub** opens the website of the project.
@@ -449,7 +451,7 @@ A message appears at the lower edge of the display. To close it, click it.
 | --- | --- |
 | **Narabe is ready. Click the displays in the menu bar** | This message appears only after the first start |
 | **Some saved settings were not readable. Check your desks and shortcuts** | Narabe removed only the unreadable parts, and [kept a copy](#restore-unreadable-settings) of the earlier settings |
-| **Applied the desk …** | You connected the displays of this desk. No action is necessary. |
+| **Applied the desk …** | You connected the displays of this desk, or [Narabe started](#general) while they were connected. |
 | **Narabe no longer arranges these displays, because they disconnected several times** | The displays possibly reject a size or a refresh rate of the [desk](#save-an-arrangement-as-a-desk). Check the cable, select other values, and click **Update**. |
 | **macOS restored the earlier arrangement** | macOS rejected the attempts of Narabe, but its own arrangement returned. No action is necessary. |
 | **macOS did not restore the earlier arrangement. Click Revert to try again, or quit Narabe** | [The question](#keep-or-revert-a-change) is still open. If you quit Narabe, macOS restores its last permanent arrangement. |

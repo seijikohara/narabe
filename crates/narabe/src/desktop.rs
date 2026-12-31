@@ -61,7 +61,7 @@ pub enum Notice {
     /// macOS restored the arrangement before the trial, after it rejected the
     /// attempts of the app.
     Recovered,
-    /// The app applied a desk, because its displays are connected now.
+    /// The app applied a desk after a connection of its displays or after its start.
     Restored(String),
     Failed(String),
 }
@@ -98,6 +98,8 @@ pub struct Desktop {
     /// Saves the dimming after the last change.
     saving: Option<Task<()>>,
     trial: Option<Trial>,
+    /// The brightness of a desk that the user has not confirmed yet.
+    trial_brightness: Vec<DisplayBrightness>,
     /// Continues the trial in each second.
     countdown: Option<Task<()>>,
     reconnections: Reconnections,
@@ -143,6 +145,7 @@ impl Desktop {
             dimmed_before: BTreeSet::new(),
             saving: None,
             trial: None,
+            trial_brightness: Vec::new(),
             countdown: None,
             reconnections: Reconnections::default(),
             has_new_displays: false,
@@ -380,16 +383,15 @@ impl Desktop {
 
     /// Shows a new arrangement. The user must confirm it, unless the settings
     /// turn the question off.
-    pub fn change(&mut self, layout: Layout, cx: &mut Context<Self>) {
+    ///
+    /// Returns whether the displays have the arrangement now.
+    pub fn change(&mut self, layout: Layout, cx: &mut Context<Self>) -> bool {
         if layout == self.layout() {
-            return;
+            return true;
         }
         if !cx.global::<Settings>().asks_before_keeping {
             // The end of a trial would replace the permanent arrangement.
-            if self.revert(cx) {
-                self.arrange(&layout, Lifetime::Permanent, cx);
-            }
-            return;
+            return self.revert(cx) && self.arrange(&layout, Lifetime::Permanent, cx);
         }
         let is_first = self.trial.is_none();
         if is_first {
@@ -400,7 +402,7 @@ impl Desktop {
         }
         let is_accepted = self.arrange(&layout, Lifetime::UntilQuit, cx);
         let Some(trial) = &mut self.trial else {
-            return;
+            return is_accepted;
         };
         if is_accepted {
             // macOS can need some seconds for the change. The user cannot read the
@@ -416,6 +418,7 @@ impl Desktop {
             self.count_down(cx);
         }
         cx.notify();
+        is_accepted
     }
 
     /// Continues the trial in each second until it ends.
@@ -451,7 +454,9 @@ impl Desktop {
         // values than the app requested.
         if self.arrange(&self.layout(), Lifetime::Permanent, cx) {
             self.has_new_displays = false;
+            let brightness = mem::take(&mut self.trial_brightness);
             self.end_trial(cx);
+            self.set_all_brightness(&brightness, cx);
         } else {
             self.revert(cx);
         }
@@ -542,6 +547,7 @@ impl Desktop {
 
     fn end_trial(&mut self, cx: &mut Context<Self>) {
         self.trial = None;
+        self.trial_brightness.clear();
         cx.emit(Notice::TrialEnded);
         cx.notify();
     }
@@ -706,10 +712,40 @@ impl Desktop {
         if !self.arrange(&layout, Lifetime::Permanent, cx) {
             return false;
         }
-        for DisplayBrightness { key, level } in &desk.brightness {
+        self.set_all_brightness(&desk.brightness, cx);
+        true
+    }
+
+    fn set_all_brightness(&mut self, brightness: &[DisplayBrightness], cx: &mut Context<Self>) {
+        for DisplayBrightness { key, level } in brightness {
             self.set_brightness(key, *level, cx);
         }
-        true
+    }
+
+    /// Applies the desk of the connected displays after the start of the app, if the
+    /// settings permit it.
+    ///
+    /// The user can have changed the arrangement after they saved the desk. The app
+    /// therefore asks, as after a change in the panel. The brightness waits for the
+    /// answer.
+    pub fn apply_desk_at_start(&mut self, cx: &mut Context<Self>) {
+        let settings = cx.global::<Settings>();
+        if !settings.applies_desk_at_start {
+            return;
+        }
+        let Some(desk) = desk_for(&settings.desks, &self.displays).cloned() else {
+            return;
+        };
+        let layout = desk.layout_for(&self.displays);
+        if !layout.is_some_and(|layout| self.change(layout, cx)) {
+            return;
+        }
+        if self.trial.is_some() {
+            self.trial_brightness = desk.brightness;
+        } else {
+            self.set_all_brightness(&desk.brightness, cx);
+        }
+        cx.emit(Notice::Restored(desk.name));
     }
 
     /// Reads the displays again after macOS reported a change. If other displays

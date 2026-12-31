@@ -93,6 +93,8 @@ pub struct Settings {
     /// Whether the app restores the earlier arrangement if the user does not
     /// confirm a change.
     pub asks_before_keeping: bool,
+    /// Whether the app applies the desk of the connected displays when it starts.
+    pub applies_desk_at_start: bool,
     pub desks: Vec<Desk>,
     /// The names of the displays in the desks. A disconnected display does not
     /// report its name.
@@ -115,6 +117,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             asks_before_keeping: true,
+            applies_desk_at_start: false,
             desks: Vec::new(),
             display_names: BTreeMap::new(),
             model_names: BTreeMap::new(),
@@ -171,6 +174,9 @@ impl Settings {
             asks_before_keeping: reader
                 .value("asks_before_keeping")
                 .unwrap_or(default.asks_before_keeping),
+            applies_desk_at_start: reader
+                .value("applies_desk_at_start")
+                .unwrap_or(default.applies_desk_at_start),
             desks: reader.list("desks", read_desk),
             display_names: reader.map("display_names"),
             model_names: reader.map("model_names"),
@@ -426,12 +432,14 @@ mod tests {
         assert!(is_complete);
         assert!(settings.knows_icon);
         assert!(settings.asks_before_keeping);
+        assert!(!settings.applies_desk_at_start);
     }
 
     /// Returns settings with a value in each field.
     fn full_settings() -> Settings {
         let mut settings = fixtures::settings();
         settings.asks_before_keeping = false;
+        settings.applies_desk_at_start = true;
         settings.model_names = settings.display_names.clone();
         settings.dimming = [fixtures::LEFT, fixtures::RIGHT]
             .map(|name| (fixtures::key(name), DimmedLevel::new(0.5).unwrap()))
