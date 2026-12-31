@@ -232,11 +232,17 @@ It waits at least 5 seconds between two attempts. When the display answers, Nara
 > [!NOTE]
 > The dimming by software reduces all colors by the same factor.
 > The correction of the colors by the color profile stays, also after you select another profile.
+> If macOS reports a dark or an invalid color table, Narabe dims the image without the correction. At 100%, macOS restores the correction.
 
 macOS removes the dimming by software after a sleep, when a display connects, or when you select another color profile.
 Narabe then restores the image for a moment, reads the color profile, and applies the dimming again.
+All dimmed images also become bright for a moment when you start to dim another display, or when you return a display to 100%.
+macOS can restore only the images of all displays together.
+
 With the other two methods, Narabe sends nothing after a reconnection, because the display keeps its value.
 When Narabe quits, macOS also removes the dimming by software. Narabe saves the dimming of each display, and applies it again at its next start.
+If macOS rejects the saved dimming, Narabe keeps the saved value.
+Narabe tries again after a sleep, after a change of the displays, and when you open the panel.
 
 ## Save an arrangement as a desk
 
@@ -270,6 +276,7 @@ To select another one, turn off [**Apply when these displays are connected**](#d
 
 To apply the desk also when Narabe starts, turn on [**Apply the desk when Narabe starts**](#general).
 Narabe then [asks whether you want to keep the arrangement](#keep-or-revert-a-change), and changes the brightness after you click **Keep**.
+If you change the brightness of a display during the question, the display keeps your value.
 If the displays already have the arrangement of the desk, Narabe changes only the brightness and does not ask.
 
 If a display no longer offers its saved size, for example with another cable, it keeps its current size.
