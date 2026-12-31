@@ -36,6 +36,9 @@ pub const BRIGHTNESS_STEP: f32 = 1. / 16.;
 /// The smallest difference of the brightness that the user can see.
 const VISIBLE_DIFFERENCE: f32 = 0.02;
 
+/// The time after which the app reads the brightness of a display again before a
+/// step. The user can change it with the keyboard or with the buttons on the display.
+const FRESH_TIME: Duration = Duration::from_secs(2);
 /// The time between the last change of the brightness and the change of the
 /// settings. The app does not save each position of a moving slider.
 const SAVE_DELAY: Duration = Duration::from_secs(1);
@@ -84,6 +87,10 @@ pub struct Desktop {
     brightness_requests: BTreeMap<DisplayKey, BrightnessRequest>,
     /// The number of requests since the start of the app.
     brightness_request_count: u64,
+    /// The time of the last reading or request for each display.
+    known_at: BTreeMap<DisplayKey, Instant>,
+    /// The steps that wait for a reading.
+    waiting_steps: BTreeMap<DisplayKey, Vec<f32>>,
     /// The displays that need their saved dimming no more, because the app already
     /// restored it or because the user changed the brightness.
     dimmed_before: BTreeSet<DisplayKey>,
@@ -130,6 +137,8 @@ impl Desktop {
             brightness: BTreeMap::new(),
             brightness_requests: BTreeMap::new(),
             brightness_request_count: 0,
+            known_at: BTreeMap::new(),
+            waiting_steps: BTreeMap::new(),
             dimmed_before: BTreeSet::new(),
             saving: None,
             trial: None,
@@ -559,6 +568,8 @@ impl Desktop {
             reading.last_change = LastChange::Accepted;
             cx.notify();
         }
+        self.known_at.insert(key.clone(), now(cx));
+        self.waiting_steps.remove(key);
         self.dimmed_before.insert(key.clone());
         self.save_dimming_later(cx);
     }
@@ -789,9 +800,13 @@ impl Desktop {
                     self.brightness_requests.remove(&reading.key);
                 }
             }
+            self.known_at.insert(reading.key.clone(), now(cx));
             self.brightness.insert(reading.key.clone(), reading);
         }
         self.restore_dimming(cx);
+        for (key, steps) in mem::take(&mut self.waiting_steps) {
+            self.apply_steps(&key, &steps, cx);
+        }
         self.save_dimming_later(cx);
         cx.notify();
     }
@@ -819,13 +834,40 @@ impl Desktop {
         }
     }
 
+    /// Changes the brightness by a step. If the last known value is too old, the app
+    /// first reads the current one, and collects the steps until then.
     pub(crate) fn step_brightness(&mut self, key: &DisplayKey, step: f32, cx: &mut Context<Self>) {
+        if let Some(steps) = self.waiting_steps.get_mut(key) {
+            steps.push(step);
+            return;
+        }
+        let known_at = self.known_at.get(key);
+        let is_fresh = known_at.is_some_and(|time| now(cx).duration_since(*time) < FRESH_TIME);
+        // Only the app darkens an image.
+        let is_image = self
+            .brightness(key)
+            .is_some_and(|reading| reading.method == BrightnessMethod::Image);
+        if is_fresh || is_image {
+            self.apply_steps(key, &[step], cx);
+        } else {
+            self.waiting_steps.insert(key.clone(), vec![step]);
+            self.worker.measure();
+        }
+    }
+
+    /// Changes the brightness by several steps with one request. A display that does
+    /// not answer has no brightness, and the steps have no effect.
+    fn apply_steps(&mut self, key: &DisplayKey, steps: &[f32], cx: &mut Context<Self>) {
         let requested = self.brightness_requests.get(key);
         let level = requested
             .map(|request| request.level)
             .or_else(|| self.brightness(key)?.level);
         if let Some(level) = level {
-            self.set_brightness(key, level + step, cx);
+            // Each step ends at the limits, as with separate requests.
+            let level = steps
+                .iter()
+                .fold(level, |level, step| (level + step).clamp(0., 1.));
+            self.set_brightness(key, level, cx);
         }
     }
 

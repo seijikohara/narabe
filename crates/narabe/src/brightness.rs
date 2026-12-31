@@ -60,6 +60,8 @@ pub enum Command {
     /// Reads the brightness again. The user can change it with the keyboard. The
     /// thread also searches for the method again if a display did not answer.
     Read,
+    /// Reads the brightness again without a search, which would delay a shortcut.
+    Measure,
     /// Reads the color profiles again, and darkens the images again. macOS removes
     /// the change of an image when the Mac wakes up, when a display connects, and
     /// when a display gets another color profile.
@@ -101,6 +103,10 @@ impl Worker {
 
     pub fn read(&self) {
         self.send(Command::Read);
+    }
+
+    pub fn measure(&self) {
+        self.send(Command::Measure);
     }
 
     pub fn restore(&self) {
@@ -262,6 +268,7 @@ fn run<D: Dimmer>(
                     has_to_read = true;
                     has_to_search = true;
                 }
+                Command::Measure => has_to_read = true,
                 Command::Restore => has_to_restore = true,
                 Command::Change(DisplayBrightness { key, level }) => {
                     changes.insert(key, level);
@@ -639,12 +646,18 @@ mod tests {
 
     #[test]
     fn the_reading_that_finds_a_lost_connection_restores_it() {
+        for read in [Worker::read, Worker::measure] {
+            find_lost_connection(read);
+        }
+    }
+
+    fn find_lost_connection(read: fn(&Worker)) {
         let searches = AtomicUsize::new(0);
         let (sender, mut readings) = unbounded();
         let (commands, receiver) = channel();
         let worker = Worker::from(commands);
         worker.connect(vec![fixtures::displays().remove(0)]);
-        worker.read();
+        read(&worker);
         drop(worker);
         let connect = |_: &Display| FakeDimmer {
             method: BrightnessMethod::Command,
@@ -657,6 +670,28 @@ mod tests {
         };
         run(&connect, &receiver, &sender, times);
         assert_eq!(readings.try_recv().unwrap()[0].level, Some(0.8));
+    }
+
+    #[test]
+    fn a_shortcut_does_not_wait_for_a_search() {
+        let searches = AtomicUsize::new(0);
+        let (sender, mut readings) = unbounded();
+        let (commands, receiver) = channel();
+        let worker = Worker::from(commands);
+        worker.connect(vec![fixtures::displays().remove(0)]);
+        worker.measure();
+        drop(worker);
+        let connect = |_: &Display| {
+            searches.fetch_add(1, Ordering::Relaxed);
+            FakeDimmer::default()
+        };
+        let times = Times {
+            search: Duration::ZERO,
+            ..Times::default()
+        };
+        run(&connect, &receiver, &sender, times);
+        assert_eq!(readings.try_recv().unwrap()[0].level, Some(0.8));
+        assert_eq!(searches.load(Ordering::Relaxed), 1);
     }
 
     #[test]

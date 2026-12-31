@@ -516,6 +516,96 @@ fn a_rejected_automatic_desk_has_no_success_message(cx: &mut TestAppContext) {
     assert_eq!(fixture.brightness_changes(), 0);
 }
 
+/// Presses the shortcuts for the brightness of the left display.
+fn press(fixture: &mut Fixture<'_>, steps: &[f32]) {
+    for step in steps {
+        fixture.update(|desktop, cx| desktop.step_brightness(&key(LEFT), *step, cx));
+    }
+}
+
+/// Returns fresh readings with a brightness of the left display.
+fn readings_with(level: Option<f32>) -> Vec<Reading> {
+    let mut readings = fixtures::readings();
+    readings[0].level = level;
+    readings
+}
+
+#[gpui::test]
+fn a_step_after_a_pause_starts_from_the_real_value(cx: &mut TestAppContext) {
+    use brightness::Command::{Change, Measure};
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.advance(FRESH_TIME);
+    press(&mut fixture, &[0.125, 0.125, 0.125]);
+    assert_eq!(fixture.mac.commands(), [Measure], "one reading is enough");
+    // The user changed the brightness with the buttons on the display.
+    fixture
+        .readings
+        .unbounded_send(readings_with(Some(0.25)))
+        .unwrap();
+    fixture.cx.run_until_parked();
+    let change = |level| {
+        Change(DisplayBrightness {
+            key: key(LEFT),
+            level,
+        })
+    };
+    assert_eq!(fixture.mac.commands(), [change(0.625)]);
+    // The value is known now.
+    press(&mut fixture, &[-0.125]);
+    assert_eq!(fixture.mac.commands(), [change(0.5)]);
+    // Each request also is a known value.
+    for level in [0.375, 0.25] {
+        fixture.advance(FRESH_TIME / 2);
+        press(&mut fixture, &[-0.125]);
+        assert_eq!(fixture.mac.commands(), [change(level)]);
+    }
+}
+
+#[gpui::test]
+fn each_step_stays_in_the_range(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.advance(FRESH_TIME);
+    press(&mut fixture, &[0.5, 0.5, -0.25]);
+    fixture
+        .readings
+        .unbounded_send(readings_with(Some(0.75)))
+        .unwrap();
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.brightness_levels(), [(key(LEFT), 0.75)]);
+}
+
+#[gpui::test]
+fn a_display_without_an_answer_gets_no_step(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    // The display does not answer, or it is not connected any more.
+    for readings in [readings_with(None), Vec::new()] {
+        fixture.advance(FRESH_TIME);
+        press(&mut fixture, &[0.125]);
+        fixture.readings.unbounded_send(readings).unwrap();
+        fixture.cx.run_until_parked();
+        fixture
+            .readings
+            .unbounded_send(readings_with(Some(0.25)))
+            .unwrap();
+        fixture.cx.run_until_parked();
+        assert_eq!(fixture.brightness_levels(), []);
+    }
+}
+
+#[gpui::test]
+fn a_choice_during_the_reading_replaces_the_steps(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.advance(FRESH_TIME);
+    press(&mut fixture, &[0.125]);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(LEFT), 0.5, cx));
+    fixture
+        .readings
+        .unbounded_send(readings_with(Some(0.25)))
+        .unwrap();
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.brightness_levels(), [(key(LEFT), 0.5)]);
+}
+
 /// Returns settings with a saved dimming of the left and the right display.
 fn settings_with_dimming() -> Settings {
     let level = |level| DimmedLevel::new(level).unwrap();
