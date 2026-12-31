@@ -6,16 +6,21 @@
 use gpui_kit::{
     App, Bounds, Context, DisplayId, FocusHandle, FontWeight, Global, Hsla, PathBuilder, Pixels,
     Render, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, base::Root, canvas, component::ActiveTheme as _, div, point,
-    prelude::*, px, size, transparent_black,
+    WindowKind, WindowOptions,
+    base::Root,
+    canvas,
+    component::{ActiveTheme as _, button::ButtonVariants as _},
+    div, point,
+    prelude::*,
+    px, size, transparent_black,
 };
 use narabe_core::{Phase, TRIAL_TIME, Trial};
 
 use crate::{
     actions::CloseWindow,
     desktop::Desktop,
-    theme::{follow_appearance, glass, tabular_digits},
-    ui::components::{Button, SECTION_SIZE, note, section_title, window_root},
+    theme::{TITLE, follow_appearance, glass, tabular_digits},
+    ui::components::{button, note, section_title, window_root},
     windows,
 };
 
@@ -180,7 +185,6 @@ impl Confirmation {
 
 impl Render for Confirmation {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let now = cx.background_executor().now();
         let desktop = Desktop::shared(cx);
         let trial = desktop.read(cx).trial();
@@ -204,7 +208,7 @@ impl Render for Confirmation {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(SECTION_SIZE)
+            .text_size(TITLE)
             .font_weight(FontWeight::SEMIBOLD)
             .font_features(tabular_digits())
             .child(
@@ -213,11 +217,11 @@ impl Render for Confirmation {
                     .inset_0()
                     .rounded_full()
                     .border(ARC_WIDTH)
-                    .border_color(theme.secondary),
+                    .border_color(cx.theme().secondary),
             )
-            .child(paint_arc(part, theme.primary))
+            .child(paint_arc(part, cx.theme().primary))
             .child(seconds.to_string());
-        window_root(&theme)
+        window_root(cx)
             .on_action(|_: &CloseWindow, _, cx| {
                 Desktop::shared(cx).update(cx, Desktop::revert);
             })
@@ -232,7 +236,7 @@ impl Render for Confirmation {
                         .flex_1()
                         .min_w_0()
                         .child(section_title("Keep this arrangement?"))
-                        .child(note(explanation, &theme)),
+                        .child(note(explanation, cx)),
                 ),
             )
             .child(
@@ -241,15 +245,16 @@ impl Render for Confirmation {
                     .justify_end()
                     .gap_2()
                     .child(
-                        Button::new("revert", "Revert")
-                            .hint("Esc")
+                        button("revert", "Revert")
+                            .outline()
+                            .tooltip("Esc")
                             .on_click(|_, _, cx| {
                                 Desktop::shared(cx).update(cx, Desktop::revert);
                             }),
                     )
                     .child(
-                        Button::new("keep", "Keep")
-                            .hint("Return")
+                        button("keep", "Keep")
+                            .tooltip("Return")
                             .primary()
                             .track_focus(&self.focus)
                             .on_click(|_, _, cx| {

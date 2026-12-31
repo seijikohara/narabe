@@ -6,7 +6,7 @@ use futures_channel::mpsc::unbounded;
 use gpui_kit::{
     App, Context, Div, Entity, FocusHandle, Pixels, Render, Role, SharedString, Size, Subscription,
     Task, Window,
-    component::{ActiveTheme as _, Theme},
+    component::{ActiveTheme as _, Theme, button::ButtonVariants as _, separator::Separator},
     div,
     prelude::*,
     px, size,
@@ -16,7 +16,7 @@ use narabe_macos::{Error, KeyPress, LoginItemStatus, Shortcut};
 
 use crate::{
     actions::{CloseWindow, OpenWebsite},
-    assets::Icon,
+    assets::IconName,
     desktop::Desktop,
     login_item::{self, LoginItem, MainApp},
     menu_bar,
@@ -24,7 +24,7 @@ use crate::{
     theme::follow_appearance,
     ui::{
         components::{
-            BUILD, Button, CONTROL_HEIGHT, DISABLED_OPACITY, VERSION, control, divider, note,
+            BUILD, CONTROL_HEIGHT, DISABLED_OPACITY, VERSION, button, control, icon_button, note,
             section_title, switch, tabs, tooltip, window_root,
         },
         confirmation::ANSWER_FIRST,
@@ -295,18 +295,18 @@ impl Preferences {
         let login = switch(
             LOGIN_ITEM_NAME,
             self.login_status == LoginItemStatus::On,
-            theme,
+            cx,
             move |is_enabled, _, cx| {
                 // The window exists while the user clicks on it.
                 let _ = preferences.update(cx, |this, cx| this.change_login_item(is_enabled, cx));
             },
         );
         let login_note = match (&self.login_error, self.login_status) {
-            (Some(error), _) => Some(note(error.clone(), theme).text_color(theme.danger)),
+            (Some(error), _) => Some(note(error.clone(), cx).text_color(theme.danger)),
             (None, LoginItemStatus::Blocked) => Some(note(
                 "macOS blocks the start. Turn the switch on, and allow Narabe in the System \
                  Settings.",
-                theme,
+                cx,
             )),
             (None, LoginItemStatus::Off | LoginItemStatus::On) => None,
         };
@@ -316,7 +316,7 @@ impl Preferences {
         let asks = switch(
             "Ask before keeping a change",
             settings.asks_before_keeping,
-            theme,
+            cx,
             move |is_on, _, cx| {
                 if !has_trial {
                     change(cx, |settings| settings.asks_before_keeping = is_on);
@@ -334,7 +334,7 @@ impl Preferences {
         let applies_desk = switch(
             "Apply the desk when Narabe starts",
             settings.applies_desk_at_start,
-            theme,
+            cx,
             |is_on, _, cx| change(cx, |settings| settings.applies_desk_at_start = is_on),
         );
         let applies_desk_note = "Narabe selects the same desk as when you connect the displays.";
@@ -348,24 +348,20 @@ impl Preferences {
             .flex_1()
             .gap_4()
             .child(div().child(login).children(login_note))
-            .child(div().child(asks).child(note(asks_note, theme)))
-            .child(
-                div()
-                    .child(applies_desk)
-                    .child(note(applies_desk_note, theme)),
-            )
+            .child(div().child(asks).child(note(asks_note, cx)))
+            .child(div().child(applies_desk).child(note(applies_desk_note, cx)))
             .child(div().flex_1())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(note(version, theme))
-                    .child(
-                        Button::new("website", "Narabe on GitHub").on_click(|_, window, cx| {
+                    .child(note(version, cx))
+                    .child(button("website", "Narabe on GitHub").outline().on_click(
+                        |_, window, cx| {
                             window.dispatch_action(Box::new(OpenWebsite), cx);
-                        }),
-                    ),
+                        },
+                    )),
             )
     }
 
@@ -396,25 +392,25 @@ impl Preferences {
             .when(desks.is_empty(), |this| {
                 this.child(note(
                     "Save an arrangement as a desk in the panel. Its shortcut appears here.",
-                    theme,
+                    cx,
                 ))
             })
             .children(desks)
             .child(
                 note(
                     "Click a shortcut, and press the new keys. Delete removes it. Esc cancels.",
-                    theme,
+                    cx,
                 )
                 .pt_4(),
             )
             .children(self.recording_error.clone().map(|error| {
-                note(error, theme)
+                note(error, cx)
                     .debug_selector(|| "recording error".to_owned())
                     .text_color(theme.danger)
             }))
             .children(self.system_shortcuts.as_ref().err().map(|error| {
                 let text = format!("{error}. Narabe cannot find shortcuts that macOS also uses.");
-                note(text, theme)
+                note(text, cx)
                     .debug_selector(|| "unknown shortcuts".to_owned())
                     .text_color(theme.danger)
             }))
@@ -450,7 +446,7 @@ impl Preferences {
             ShortcutTarget::Command(command) => ("command", command as usize),
             ShortcutTarget::Desk(id) => ("desk", id as usize),
         };
-        let field = control(id, Role::Button, format!("Shortcut for {label}"), theme)
+        let field = control(id, Role::Button, format!("Shortcut for {label}"), cx)
             .flex()
             .flex_none()
             .items_center()
@@ -479,11 +475,11 @@ impl Preferences {
                     .child(field),
             )
             .children(conflict.map(|text| {
-                note(text, theme)
+                note(text, cx)
                     .debug_selector(|| "conflict".to_owned())
                     .text_color(theme.danger)
             }))
-            .children(replacement.map(|text| note(text, theme)))
+            .children(replacement.map(|text| note(text, cx)))
     }
 
     fn desks(&self, settings: &Settings, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -496,7 +492,7 @@ impl Preferences {
                 .child(note(
                     "Arrange your displays in the panel, and select Save as desk. Narabe restores \
                      the desk when you connect the same displays again.",
-                    theme,
+                    cx,
                 ));
         }
         let last = settings.desks.len() - 1;
@@ -506,7 +502,9 @@ impl Preferences {
             .enumerate()
             .map(|(index, desk)| {
                 self.desk_row(desk, settings, theme, cx)
-                    .when(index < last, |this| this.child(divider(theme).mt_4()))
+                    .when(index < last, |this| {
+                        this.child(Separator::horizontal().mt_4())
+                    })
             })
             .collect();
         div().flex().flex_col().gap_4().children(rows)
@@ -535,19 +533,20 @@ impl Preferences {
             })
             .collect();
         let is_deleting = self.deleting == Some(id);
-        let delete = Button::icon_only(("delete", id as usize), "Delete desk", Icon::Trash)
+        let delete = icon_button(("delete", id as usize), IconName::Trash, "Delete desk")
+            .tooltip("Delete desk")
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.deleting = Some(id);
                 cx.notify();
             }));
-        let cancel = Button::new(("cancel", id as usize), "Cancel").on_click(cx.listener(
-            |this, _, _, cx| {
+        let cancel = button(("cancel", id as usize), "Cancel")
+            .outline()
+            .on_click(cx.listener(|this, _, _, cx| {
                 this.deleting = None;
                 cx.notify();
-            },
-        ));
-        let confirm = Button::new(("confirm", id as usize), "Delete")
-            .primary()
+            }));
+        let confirm = button(("confirm", id as usize), "Delete")
+            .danger()
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(id) = this.deleting.take() {
                     change(cx, |settings| settings.desks.retain(|desk| desk.id != id));
@@ -556,7 +555,7 @@ impl Preferences {
         let automatic = switch(
             "Apply when these displays are connected",
             desk.is_automatic,
-            theme,
+            cx,
             move |is_on, _, cx| {
                 change(cx, |settings| {
                     if let Some(desk) = settings.desks.iter_mut().find(|desk| desk.id == id) {
@@ -580,7 +579,7 @@ impl Preferences {
                     .child(div().flex_1())
                     .map(|this| {
                         if is_deleting {
-                            this.child(note("Delete this desk?", theme))
+                            this.child(note("Delete this desk?", cx))
                                 .child(cancel)
                                 .child(confirm)
                         } else {
@@ -590,10 +589,10 @@ impl Preferences {
             )
             .when(!is_name_valid, |this| {
                 this.child(
-                    note("Enter a name that no other desk has.", theme).text_color(theme.danger),
+                    note("Enter a name that no other desk has.", cx).text_color(theme.danger),
                 )
             })
-            .child(note(displays.join(", "), theme).py_1())
+            .child(note(displays.join(", "), cx).py_1())
             .child(automatic)
     }
 }
@@ -613,17 +612,11 @@ impl Render for Preferences {
             Tab::Desks => self.desks(&settings, &theme, cx),
         };
         let preferences = cx.weak_entity();
-        let tabs = tabs(
-            &Tab::ALL,
-            self.tab,
-            Tab::label,
-            &theme,
-            move |tab, _, cx| {
-                // The window exists while the user clicks on it.
-                let _ = preferences.update(cx, |this, cx| this.show_tab(tab, cx));
-            },
-        );
-        window_root(&theme)
+        let tabs = tabs(&Tab::ALL, self.tab, Tab::label, cx, move |tab, _, cx| {
+            // The window exists while the user clicks on it.
+            let _ = preferences.update(cx, |this, cx| this.show_tab(tab, cx));
+        });
+        window_root(cx)
             .bg(theme.background)
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_close))

@@ -4,8 +4,13 @@ use std::rc::Rc;
 
 use futures_channel::mpsc::UnboundedSender;
 use gpui_kit::{
-    App, Context, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, Point, Render,
-    Size, TestAppContext, VisualTestContext, Window, base::Root, point, prelude::*, px,
+    App, Bounds, Context, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, Point,
+    Render, Size, TestAppContext, VisualTestContext, Window,
+    base::Root,
+    point,
+    prelude::*,
+    px,
+    test::{TestQueryExt as _, TestWindowExt as _},
 };
 use narabe_core::{
     Display, DisplayBrightness, DisplayKey, Layout, LengthUnit, RefreshRate, TRIAL_TIME,
@@ -106,16 +111,27 @@ fn open_panel(cx: &mut TestAppContext) -> (Fixture, Entity<Panel>, &mut VisualTe
     (fixture, panel, cx)
 }
 
+/// Returns the place of the control with this name for VoiceOver, or of the part
+/// of a drawing with this name for tests. A control that is the last one is in
+/// front of the others.
+fn control(name: &'static str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    let bounds = cx.update(|window, cx| {
+        window.render_frame(cx);
+        let control = window.find_all_by_label(name).pop()?;
+        Some(control.bounds())
+    });
+    bounds.or_else(|| cx.debug_bounds(name))
+}
+
 /// Returns the middle of a control.
-fn at(selector: &'static str, cx: &mut VisualTestContext) -> Point<Pixels> {
-    let bounds = cx.debug_bounds(selector);
-    bounds
-        .unwrap_or_else(|| panic!("no control has the name {selector}"))
+fn at(name: &'static str, cx: &mut VisualTestContext) -> Point<Pixels> {
+    control(name, cx)
+        .unwrap_or_else(|| panic!("no control has the name {name}"))
         .center()
 }
 
-fn click(selector: &'static str, cx: &mut VisualTestContext) {
-    let position = at(selector, cx);
+fn click(name: &'static str, cx: &mut VisualTestContext) {
+    let position = at(name, cx);
     cx.simulate_click(position, Modifiers::default());
 }
 
@@ -199,14 +215,14 @@ fn the_list_contains_each_size_and_refresh_rate(cx: &mut TestAppContext) {
 fn a_click_beside_a_list_only_closes_it(cx: &mut TestAppContext) {
     let (fixture, _, cx) = open_panel(cx);
     click("1920 × 1080", cx);
-    assert!(cx.debug_bounds("1024 × 768").is_some());
+    assert!(control("1024 × 768", cx).is_some());
     click("step 1280", cx);
-    assert!(cx.debug_bounds("1024 × 768").is_none());
+    assert!(control("1024 × 768", cx).is_none());
     assert_eq!(fixture.requests(), []);
 
     click("1920 × 1080", cx);
     cx.simulate_keystrokes("escape");
-    assert!(cx.debug_bounds("1024 × 768").is_none());
+    assert!(control("1024 × 768", cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -227,7 +243,7 @@ fn a_small_movement_is_a_click(cx: &mut TestAppContext) {
     let from = at("display 3", cx);
     drag(from, from + point(px(2.), px(-2.)), cx);
     assert_eq!(fixture.requests(), []);
-    assert!(cx.debug_bounds("Make main").is_some());
+    assert!(control("Make main", cx).is_some());
 }
 
 #[gpui_kit::test]
@@ -243,7 +259,7 @@ fn escape_cancels_a_drag(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_arrow_keys_select_a_display(cx: &mut TestAppContext) {
     let (fixture, _, cx) = open_panel(cx);
-    let is_selected = |step, cx: &mut VisualTestContext| cx.debug_bounds(step).is_some();
+    let is_selected = |step, cx: &mut VisualTestContext| control(step, cx).is_some();
     // Only the MacBook has the size with 1800 points.
     cx.simulate_keystrokes("tab right right");
     assert!(is_selected("step 1800", cx));
@@ -318,7 +334,7 @@ fn another_change_ends_a_move_with_the_keyboard(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_panel_explains_the_keys_of_a_display(cx: &mut TestAppContext) {
     let (_, _, cx) = open_panel(cx);
-    let has_help = |cx: &mut VisualTestContext| cx.debug_bounds("keyboard help").is_some();
+    let has_help = |cx: &mut VisualTestContext| control("keyboard help", cx).is_some();
     assert!(!has_help(cx));
     click("display 2", cx);
     assert!(!has_help(cx), "the user works with the pointer");
@@ -426,14 +442,14 @@ fn the_user_enters_the_size_of_a_projector(cx: &mut TestAppContext) {
     for text in ["0", "900"] {
         cx.simulate_keystrokes("cmd-a");
         cx.simulate_input(text);
-        assert!(cx.debug_bounds("size problem").is_some(), "{text}");
+        assert!(control("size problem", cx).is_some(), "{text}");
         cx.simulate_keystrokes("enter");
         assert_eq!(diagonal(&fixture, LEFT, cx), None, "{text}");
     }
     cx.simulate_keystrokes("cmd-a");
     cx.simulate_input("27");
-    assert!(cx.debug_bounds("size problem").is_none());
-    assert!(cx.debug_bounds("Reset").is_none(), "nothing to reset");
+    assert!(control("size problem", cx).is_none());
+    assert!(control("Reset", cx).is_none(), "nothing to reset");
     cx.simulate_keystrokes("enter");
     assert_eq!(diagonal(&fixture, LEFT, cx).as_deref(), Some("27.0"));
     click("Match text sizes", cx);
@@ -457,7 +473,7 @@ fn an_entered_size_replaces_the_reported_one(cx: &mut TestAppContext) {
 
     click("Diagonal 32.0 in", cx);
     cx.simulate_keystrokes("escape");
-    assert!(cx.debug_bounds("Diagonal 32.0 in").is_some());
+    assert!(control("Diagonal 32.0 in", cx).is_some());
     click("Diagonal 32.0 in", cx);
     click("Reset", cx);
     assert_eq!(diagonal(&fixture, LEFT, cx).as_deref(), Some("27.1"));
@@ -467,11 +483,11 @@ fn an_entered_size_replaces_the_reported_one(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_field_for_the_size_belongs_to_one_display(cx: &mut TestAppContext) {
     let (fixture, _, cx) = open_panel(cx);
-    fixture.mac.state.borrow_mut().length_unit = LengthUnit::Centimeters;
     click("Diagonal 27.1 in", cx);
     click("display 2", cx);
-    assert!(cx.debug_bounds("Save").is_none());
+    assert!(control("Save", cx).is_none());
     // The unit follows the region of the user.
+    fixture.mac.state.borrow_mut().length_unit = LengthUnit::Centimeters;
     click("Diagonal 68.8 cm", cx);
     cx.simulate_input("80");
     // The display disconnects while the user types.
@@ -480,7 +496,7 @@ fn the_field_for_the_size_belongs_to_one_display(cx: &mut TestAppContext) {
     fixture.mac.state.borrow_mut().displays = displays;
     fixture.desktop.update(cx, Desktop::refresh);
     cx.run_until_parked();
-    assert!(cx.debug_bounds("Save").is_none());
+    assert!(control("Save", cx).is_none());
     assert!(settings(cx).diagonals.is_empty());
 }
 
@@ -503,7 +519,7 @@ fn a_display_shows_the_image_of_another_one(cx: &mut TestAppContext) {
     let mirrors = |layout: &Layout| layout.placement(&key(BUILT_IN)).unwrap().mirrors.clone();
     assert_eq!(mirrors(&fixture.trial()), Some(key(LEFT)));
     // The size belongs to the other display.
-    assert!(cx.debug_bounds("Text size").is_none());
+    assert!(control("Text size", cx).is_none());
     click("Stop mirroring", cx);
     assert_eq!(mirrors(&fixture.trial()), None);
 }
@@ -554,21 +570,21 @@ fn a_single_display_has_no_commands_for_several_displays(cx: &mut TestAppContext
     let fixture = Fixture::new(vec![fixtures::built_in()], Settings::default(), cx);
     let (_, cx) = open(panel::SIZE, cx, Panel::new);
     for name in ["Match text sizes", "Swap", "Mirror", "Make main"] {
-        assert!(cx.debug_bounds(name).is_none(), "{name}");
+        assert!(control(name, cx).is_none(), "{name}");
     }
     let from = at("display 1", cx);
     drag(from, from + point(px(60.), px(0.)), cx);
     cx.simulate_keystrokes("alt-right");
     press("enter", cx);
     assert_eq!(fixture.requests(), []);
-    assert!(cx.debug_bounds("keyboard help").is_none());
+    assert!(control("keyboard help", cx).is_none());
 }
 
 #[gpui_kit::test]
 fn the_panel_works_without_a_display(cx: &mut TestAppContext) {
     let fixture = Fixture::new(Vec::new(), Settings::default(), cx);
     let (_, cx) = open(panel::SIZE, cx, Panel::new);
-    assert!(cx.debug_bounds("Settings").is_some());
+    assert!(control("Settings", cx).is_some());
     let mut display = fixtures::built_in();
     display.physical_size = None;
     fixture.mac.state.borrow_mut().displays = vec![display];
@@ -675,7 +691,7 @@ fn the_panel_shows_a_change_without_an_effect(cx: &mut TestAppContext) {
     let (fixture, _, cx) = open_panel(cx);
     let has_note = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
-        cx.debug_bounds("brightness note").is_some()
+        control("brightness note", cx).is_some()
     };
     let read = |changes| {
         let mut readings = fixtures::readings();
@@ -724,7 +740,7 @@ fn the_panel_saves_and_applies_a_desk(cx: &mut TestAppContext) {
     cx.simulate_input("Evening");
     cx.simulate_keystrokes("enter");
     assert_eq!(names(cx), ["Studio", "Reading", "Evening"]);
-    assert!(cx.debug_bounds("Save as desk…").is_some());
+    assert!(control("Save as desk…", cx).is_some());
     cx.update(|_, cx| {
         let desk = cx.global::<Settings>().desks.last().cloned().unwrap();
         assert_eq!(width(&desk.layout, LEFT), 1_600);
@@ -745,7 +761,7 @@ fn a_different_desk_can_take_the_arrangement(cx: &mut TestAppContext) {
     let fixture = Fixture::new(fixtures::displays(), settings, cx);
     let (_, cx) = open(panel::SIZE, cx, Panel::new);
     click("Update", cx);
-    assert!(cx.debug_bounds("Update").is_none());
+    assert!(control("Update", cx).is_none());
     assert_eq!(fixture.requests(), []);
     let desk = cx.update(|_, cx| cx.global::<Settings>().desks[0].clone());
     assert_eq!(width(&desk.layout, LEFT), 1_920);
@@ -760,9 +776,9 @@ fn a_different_desk_can_take_the_arrangement(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     set(BUILT_IN, 0.1, cx);
-    assert!(cx.debug_bounds("Update").is_none());
+    assert!(control("Update", cx).is_none());
     set(RIGHT, 0.1, cx);
-    assert!(cx.debug_bounds("Update").is_some());
+    assert!(control("Update", cx).is_some());
 }
 
 /// Starts a trial, and opens the question.
@@ -950,7 +966,7 @@ fn a_trial_disables_the_changes_without_a_question(cx: &mut TestAppContext) {
     click("Update", cx);
     click("Cancel", cx);
     click("Save as desk…", cx);
-    assert!(cx.debug_bounds("Cancel").is_none());
+    assert!(control("Cancel", cx).is_none());
     assert_eq!(desks(cx), saved);
 
     fixture.desktop.update(cx, Desktop::keep);
@@ -1115,9 +1131,9 @@ fn the_settings_have_three_tabs(cx: &mut TestAppContext) {
     click("Apply the desk when Narabe starts", cx);
     assert!(settings(cx).applies_desk_at_start);
     click("Shortcuts", cx);
-    assert!(cx.debug_bounds("Shortcut for Brighter").is_some());
+    assert!(control("Shortcut for Brighter", cx).is_some());
     click("Desks", cx);
-    assert!(cx.debug_bounds("Delete desk").is_some());
+    assert!(control("Delete desk", cx).is_some());
 }
 
 #[gpui_kit::test]
@@ -1256,13 +1272,13 @@ fn a_failed_recording_keeps_the_shortcut(cx: &mut TestAppContext) {
     let before = settings(cx);
     click("Shortcut for Reading", cx);
     assert!(!fixture.mac.press(KeyPress::Other));
-    assert!(cx.debug_bounds("recording error").is_some());
+    assert!(control("recording error", cx).is_some());
     assert_eq!(settings(cx), before);
 
     // The next recording succeeds.
     fixture.mac.state.borrow_mut().can_record = true;
     click("Shortcut for Reading", cx);
-    assert!(cx.debug_bounds("recording error").is_none());
+    assert!(control("recording error", cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -1298,7 +1314,7 @@ fn the_settings_show_the_active_shortcuts_of_macos(cx: &mut TestAppContext) {
 
     let has_conflict = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
-        cx.debug_bounds("conflict").is_some()
+        control("conflict", cx).is_some()
     };
     assert!(!has_conflict(cx));
     // A command already has the shortcut that the user now gives to macOS.
@@ -1309,11 +1325,11 @@ fn the_settings_show_the_active_shortcuts_of_macos(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_settings_explain_unknown_shortcuts_of_macos(cx: &mut TestAppContext) {
     let (fixture, preferences, cx) = open_preferences(Tab::Shortcuts, cx);
-    assert!(cx.debug_bounds("unknown shortcuts").is_none());
+    assert!(control("unknown shortcuts", cx).is_none());
     fixture.mac.state.borrow_mut().system_shortcuts = Err(Error::SystemShortcuts(-108));
     preferences.update(cx, |this, cx| this.update_system_shortcuts(cx));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("unknown shortcuts").is_some());
+    assert!(control("unknown shortcuts", cx).is_some());
 }
 
 #[gpui_kit::test]

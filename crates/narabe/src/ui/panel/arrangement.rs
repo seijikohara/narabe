@@ -8,14 +8,21 @@ use std::collections::BTreeSet;
 
 use gpui_kit::{
     App, Bounds, Context, DispatchPhase, Hsla, KeyDownEvent, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Role, Toggled, Window, canvas, component::Theme, div, fill, point,
-    prelude::*, px, size,
+    MouseUpEvent, Pixels, Point, Role, Toggled, Window, canvas,
+    component::{
+        ActiveTheme as _, Sizable as _,
+        button::{Button, ButtonVariants as _},
+    },
+    div, fill, point,
+    prelude::*,
+    px, size,
 };
 use narabe_core::{Display, DisplayKey, Layout, Side};
 
 use crate::{
     desktop::Desktop,
-    ui::components::{NOTE_SIZE, control, tooltip},
+    theme::CAPTION,
+    ui::components::{control_text, explained, tooltip},
 };
 
 use super::{
@@ -207,7 +214,6 @@ impl Panel {
     pub(super) fn arrangement(
         &mut self,
         selected: &DisplayKey,
-        theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -254,11 +260,11 @@ impl Panel {
                     is_draft,
                     name: spoken_name(self.desktop.read(cx), display, &sheet.layout),
                 };
-                self.tile(display, look, theme, cx)
+                self.tile(display, look, cx)
             };
             if let Some(drag) = drag {
                 let start = sheet.drawing.area(key).map(|area| sheet.view.bounds(area));
-                targets.push((bounds, theme.primary));
+                targets.push((bounds, cx.theme().primary));
                 lifted =
                     start.map(|start| tile(start + drag.way(), cx).opacity(0.9).into_any_element());
             } else {
@@ -266,7 +272,11 @@ impl Panel {
                 if is_draft {
                     let focus = self.tiles.get(key);
                     let has_focus = focus.is_some_and(|focus| focus.is_focused(window));
-                    let color = if has_focus { theme.ring } else { theme.primary };
+                    let color = if has_focus {
+                        cx.theme().ring
+                    } else {
+                        cx.theme().primary
+                    };
                     targets.push((bounds, color));
                 }
             }
@@ -278,8 +288,8 @@ impl Panel {
             .zip(find(selected).and_then(|display| display.physical_size))
             .map(|(area, size)| (sheet.view.bounds(area), size.width));
         let lower_edge = sheet.view.bounds(sheet.drawing.bounds()).bottom();
-        let grid = theme.border.opacity(0.35);
-        let accent = theme.primary;
+        let grid = cx.theme().border.opacity(0.35);
+        let accent = cx.theme().primary;
         div()
             .id("arrangement")
             .role(Role::RadioGroup)
@@ -290,10 +300,10 @@ impl Panel {
             .h(sheet.height)
             .overflow_hidden()
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(cx.theme().border)
             .child(paint_grid(sheet.view, grid))
             .children(
-                dimension.map(|(bounds, width)| dimension_line(bounds, width, lower_edge, theme)),
+                dimension.map(|(bounds, width)| dimension_line(bounds, width, lower_edge, cx)),
             )
             .children(tiles)
             .children(targets.into_iter().map(|(bounds, color)| {
@@ -304,7 +314,7 @@ impl Panel {
                     .bg(accent.opacity(0.1))
             }))
             .children(lifted)
-            .children(help.map(|help| help_line(help, theme)))
+            .children(help.map(|help| help_line(help, cx)))
             .when(self.drag.is_some(), |this| {
                 this.cursor_grabbing().child(Self::follow_pointer(cx))
             })
@@ -341,7 +351,6 @@ impl Panel {
         &self,
         display: &Display,
         look: Look,
-        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let Look {
@@ -366,11 +375,14 @@ impl Panel {
         let letter_size = self.real_size(display, mode.size, cx);
         let (edge, background) = if is_selected {
             (
-                theme.primary,
-                theme.popover.blend(theme.primary.opacity(0.14)),
+                cx.theme().primary,
+                cx.theme().popover.blend(cx.theme().primary.opacity(0.14)),
             )
         } else {
-            (theme.muted_foreground.opacity(0.55), theme.popover)
+            (
+                cx.theme().muted_foreground.opacity(0.55),
+                cx.theme().popover,
+            )
         };
         let focus = self.tiles.get(&key);
         let has_other_displays = desktop.displays().len() > 1;
@@ -391,7 +403,7 @@ impl Panel {
             .bg(background)
             .border_1()
             .when(!is_draft, |this| {
-                let ring = theme.ring;
+                let ring = cx.theme().ring;
                 this.border_color(edge)
                     .focus_visible(move |style| style.border_color(ring))
             })
@@ -433,13 +445,13 @@ impl Panel {
                     .right(px(4.))
                     .flex()
                     .gap_1()
-                    .text_size(NOTE_SIZE)
+                    .text_size(CAPTION)
                     .line_height(px(14.))
-                    .text_color(theme.muted_foreground)
+                    .text_color(cx.theme().muted_foreground)
                     .child(
                         div()
                             .flex_none()
-                            .text_color(theme.foreground)
+                            .text_color(cx.theme().foreground)
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .child(number.to_string()),
                     )
@@ -457,7 +469,7 @@ impl Panel {
                     .child(baseline_text(
                         "Aa".into(),
                         letter_size,
-                        theme.foreground,
+                        cx.theme().foreground,
                         gpui_kit::TextAlign::Center,
                     ))
             }))
@@ -477,7 +489,7 @@ impl Panel {
                         .child(div().w(px(14.)).h(px(2.)).rounded_b(px(2.)).bg(background)),
                 )
             })
-            .children(self.mirror_marks(&mirrors, theme, cx))
+            .children(self.mirror_marks(&mirrors, cx))
     }
 
     /// Creates the mark of the main display. The user can drag it to another
@@ -512,7 +524,6 @@ impl Panel {
     fn mirror_marks(
         &self,
         mirrors: &[Display],
-        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let desktop = self.desktop.read(cx);
@@ -523,30 +534,23 @@ impl Panel {
                 let key = display.key.clone();
                 let label = desktop.label(&key).unwrap_or(&display.name).to_owned();
                 let is_selected = self.selected.as_ref() == Some(&key);
-                control(
-                    ("mirror", display.id as usize),
-                    Role::RadioButton,
-                    spoken_name(desktop, display, &layout),
-                    theme,
-                )
-                .aria_toggled(Toggled::from(is_selected))
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(24.))
-                .rounded(px(4.))
-                .bg(theme.background)
-                .border_color(theme.border)
-                .text_size(NOTE_SIZE)
-                .when(is_selected, |this| {
-                    this.bg(theme.primary).text_color(theme.primary_foreground)
-                })
-                .tooltip(tooltip(format!("{label} shows the same image")))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.select(key.clone(), cx);
-                    cx.stop_propagation();
-                }))
-                .child(desktop.number(&display.key).unwrap_or_default().to_string())
+                let number = desktop.number(&key).unwrap_or_default();
+                let mark = Button::new(("mirror", display.id as usize))
+                    .small()
+                    .role(Role::RadioButton)
+                    .toggled(is_selected)
+                    .accessibility_label(spoken_name(desktop, display, &layout))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select(key.clone(), cx);
+                        cx.stop_propagation();
+                    }))
+                    .child(control_text(number.to_string()));
+                let mark = if is_selected {
+                    mark.primary()
+                } else {
+                    mark.outline()
+                };
+                explained(mark, format!("{label} shows the same image"))
             })
             .collect();
         (!marks.is_empty()).then(|| {
@@ -556,6 +560,8 @@ impl Panel {
                 .bottom(px(4.))
                 .flex()
                 .gap_1()
+                // A press on a mark is not the start of a drag of the display.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .children(marks)
         })
     }
@@ -760,7 +766,7 @@ fn place(bounds: Bounds<Pixels>) -> gpui_kit::Div {
 }
 
 /// Creates the explanation of the keys below the displays.
-fn help_line(text: &'static str, theme: &Theme) -> impl IntoElement + use<> {
+fn help_line(text: &'static str, cx: &App) -> impl IntoElement + use<> {
     div()
         .debug_selector(|| "keyboard help".to_owned())
         .absolute()
@@ -768,9 +774,9 @@ fn help_line(text: &'static str, theme: &Theme) -> impl IntoElement + use<> {
         .right_0()
         .bottom(px(6.))
         .text_center()
-        .text_size(NOTE_SIZE)
+        .text_size(CAPTION)
         .line_height(px(14.))
-        .text_color(theme.muted_foreground)
+        .text_color(cx.theme().muted_foreground)
         .child(text)
 }
 
@@ -807,10 +813,10 @@ fn dimension_line(
     bounds: Bounds<Pixels>,
     millimeters: f64,
     lower_edge: Pixels,
-    theme: &Theme,
+    cx: &App,
 ) -> impl IntoElement + use<> {
     const TICK: Pixels = px(7.);
-    let color = theme.muted_foreground;
+    let color = cx.theme().muted_foreground;
     let tick = || div().flex_none().w(px(1.)).h(TICK).bg(color);
     let line = || div().flex_1().h(px(1.)).bg(color);
     div()
@@ -827,9 +833,9 @@ fn dimension_line(
             div()
                 .flex_none()
                 .px_1()
-                .text_size(NOTE_SIZE)
+                .text_size(CAPTION)
                 .line_height(px(14.))
-                .text_color(theme.muted_foreground)
+                .text_color(cx.theme().muted_foreground)
                 .child(format!("{millimeters:.0} mm")),
         )
         .child(line())

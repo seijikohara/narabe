@@ -8,13 +8,13 @@ use std::rc::Rc;
 
 use gpui_kit::{
     App, Bounds, Context, Div, Hsla, KeyDownEvent, Pixels, Role, SharedString, TextAlign, TextRun,
-    Toggled, canvas, component::Theme, div, fill, point, prelude::*, px, size,
+    Toggled, canvas, component::ActiveTheme as _, div, fill, point, prelude::*, px, size,
 };
 use narabe_core::{DesktopSize, Display, SizeRange};
 
 use crate::{
     theme::tabular_digits,
-    ui::components::{Button, control, note, section_title},
+    ui::components::{button, control, note, section_title},
 };
 
 use super::{
@@ -64,12 +64,7 @@ impl Panel {
         Some(px((BODY_TEXT * real / self.point_width(cx)?) as f32))
     }
 
-    pub(super) fn text_size(
-        &self,
-        display: &Display,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(super) fn text_size(&self, display: &Display, cx: &mut Context<Self>) -> Div {
         let sizes = display.sizes(SizeRange::Recommended);
         let has_choice = sizes.len() > 1;
         div()
@@ -86,16 +81,16 @@ impl Panel {
                     .children(self.rate_menu(display, cx)),
             )
             .when(has_choice, |this| {
-                this.child(self.steps(display, sizes, theme, cx)).child(
+                this.child(self.steps(display, sizes, cx)).child(
                     div()
                         .flex()
                         .justify_between()
-                        .child(note("Larger text", theme))
-                        .child(note("More space", theme)),
+                        .child(note("Larger text", cx))
+                        .child(note("More space", cx)),
                 )
             })
-            .child(self.sample(display, theme, cx).mt_2())
-            .children(self.size_form(display, theme, cx))
+            .child(self.sample(display, cx).mt_2())
+            .children(self.size_form(display, cx))
     }
 
     /// Creates the row of letters.
@@ -103,21 +98,20 @@ impl Panel {
         &self,
         display: &Display,
         sizes: Vec<DesktopSize>,
-        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let current = display.placement.mode.size;
         let key = display.key.clone();
         let shown = self.preview.unwrap_or(current);
-        let hover = theme.accent;
+        let hover = cx.theme().accent;
         let steps: Vec<_> = sizes
             .iter()
             .map(|&step| {
                 let is_current = step == current;
                 let color = if is_current {
-                    theme.primary
+                    cx.theme().primary
                 } else {
-                    theme.foreground
+                    cx.theme().foreground
                 };
                 let letter = self
                     .real_size(display, step, cx)
@@ -173,13 +167,13 @@ impl Panel {
                                 .right_0()
                                 .flex()
                                 .justify_center()
-                                .child(div().size(px(4.)).rounded_full().bg(theme.primary)),
+                                .child(div().size(px(4.)).rounded_full().bg(cx.theme().primary)),
                         )
                     })
             })
             .collect();
         let sizes: Rc<[DesktopSize]> = sizes.into();
-        control("steps", Role::RadioGroup, "Text size", theme)
+        control("steps", Role::RadioGroup, "Text size", cx)
             .relative()
             .flex()
             .h(STEPS_HEIGHT)
@@ -194,7 +188,7 @@ impl Panel {
                     .right_0()
                     .bottom(STEPS_BASELINE)
                     .h(px(1.))
-                    .bg(theme.border),
+                    .bg(cx.theme().border),
             )
             .children(steps)
     }
@@ -228,7 +222,7 @@ impl Panel {
     }
 
     /// Creates the area with a text in its real size.
-    fn sample(&self, display: &Display, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn sample(&self, display: &Display, cx: &mut Context<Self>) -> Div {
         let size_button = self.size_button(display, cx);
         let current = display.placement.mode.size;
         let shown = self.preview.unwrap_or(current);
@@ -248,7 +242,7 @@ impl Panel {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(note(reason, theme).flex_1().min_w_0())
+                .child(note(reason, cx).flex_1().min_w_0())
                 .children(size_button);
         };
         let height = |real: f64| format!("{:.1} mm", real * BODY_TEXT * CAPITAL_HEIGHT);
@@ -258,7 +252,7 @@ impl Panel {
             (true, true) => shown.to_string(),
             (true, false) => format!("{shown}, {}", LOW_RESOLUTION.to_lowercase()),
         };
-        let comparison = is_preview.then(|| note(format!("now {}", height(now)), theme));
+        let comparison = is_preview.then(|| note(format!("now {}", height(now)), cx));
         let capital = font_size * CAPITAL_HEIGHT as f32;
         div()
             .flex()
@@ -270,10 +264,14 @@ impl Panel {
                     .h(SAMPLE_HEIGHT)
                     .overflow_hidden()
                     .rounded(px(10.))
-                    .bg(theme.group_box)
+                    .bg(cx.theme().group_box)
                     .border_1()
-                    .border_color(theme.border)
-                    .child(guides(capital, theme.border, theme.muted_foreground))
+                    .border_color(cx.theme().border)
+                    .child(guides(
+                        capital,
+                        cx.theme().border,
+                        cx.theme().muted_foreground,
+                    ))
                     .child(
                         div()
                             .absolute()
@@ -286,7 +284,7 @@ impl Panel {
                             .child(baseline_text(
                                 SAMPLE.into(),
                                 font_size,
-                                theme.foreground,
+                                cx.theme().foreground,
                                 TextAlign::Left,
                             )),
                     )
@@ -312,7 +310,7 @@ impl Panel {
                     .justify_between()
                     .gap_2()
                     .font_features(tabular_digits())
-                    .child(note(title, theme))
+                    .child(note(title, cx))
                     .children(size_button),
             )
     }
@@ -331,7 +329,7 @@ impl Panel {
                 .note((!size.is_sharp()).then_some(LOW_RESOLUTION))
             })
             .collect();
-        let button = Button::new("sizes", current.to_string()).hint("Shows all sizes");
+        let button = button("sizes", current.to_string()).tooltip("Shows all sizes");
         self.menu_button(Menu::Sizes, button, None, items, cx)
     }
 
@@ -356,7 +354,7 @@ impl Panel {
                 })
             })
             .collect();
-        let button = Button::new("rates", mode.refresh_rate.to_string()).hint("Refresh rate");
+        let button = button("rates", mode.refresh_rate.to_string()).tooltip("Refresh rate");
         Some(self.menu_button(Menu::RefreshRates, button, None, items, cx))
     }
 }

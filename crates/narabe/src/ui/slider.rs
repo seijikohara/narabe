@@ -69,7 +69,7 @@ impl RenderOnce for Slider {
             .border_1()
             .border_color(theme.border)
             .shadow_sm();
-        control(self.label.clone(), Role::Slider, self.label, theme)
+        control(self.label.clone(), Role::Slider, self.label, cx)
             .aria_numeric_value(f64::from(value * 100.).round())
             .aria_min_numeric_value(0.)
             .aria_max_numeric_value(100.)

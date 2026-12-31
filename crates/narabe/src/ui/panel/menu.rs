@@ -1,14 +1,18 @@
 //! The lists that open below a button of the panel.
 
 use gpui_kit::{
-    Context, Div, Pixels, Role, SharedString, Toggled, anchored, component::ActiveTheme as _,
-    deferred, div, prelude::*, px,
+    Context, Div, Pixels, Role, SharedString, Toggled, anchored,
+    component::{ActiveTheme as _, button::Button},
+    deferred, div,
+    prelude::*,
+    px,
 };
 
 use crate::{
-    assets::Icon,
+    assets::IconName,
+    theme::CAPTION,
     theme::tabular_digits,
-    ui::components::{Button, CONTROL_HEIGHT, NOTE_SIZE, control, floating, icon, note},
+    ui::components::{CONTROL_HEIGHT, control, floating, icon, note},
 };
 
 use super::Panel;
@@ -71,12 +75,14 @@ impl Panel {
         items: Vec<MenuItem>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let button = button
-            .opens_menu(self.menu == Some(menu))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.menu = Some(menu);
-                cx.notify();
-            }));
+        let button =
+            button
+                .outline()
+                .dropdown_caret(true)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.menu = Some(menu);
+                    cx.notify();
+                }));
         div()
             .relative()
             .child(button)
@@ -109,7 +115,7 @@ impl Panel {
                 ("menu-item", index),
                 Role::MenuItemRadio,
                 item.label.clone(),
-                &theme,
+                cx,
             )
             .aria_toggled(Toggled::from(item.is_selected))
             .flex()
@@ -132,20 +138,20 @@ impl Panel {
                     .size(px(16.))
                     .flex_none()
                     .when(item.is_selected, |this| {
-                        this.child(icon(Icon::Check, theme.foreground))
+                        this.child(icon(IconName::Check, theme.foreground))
                     }),
             )
             .child(div().flex_1().whitespace_nowrap().child(item.label))
             .children(item.note.map(|text| {
                 div()
                     .pl_3()
-                    .text_size(NOTE_SIZE)
+                    .text_size(CAPTION)
                     .text_color(theme.muted_foreground)
                     .whitespace_nowrap()
                     .child(text)
             }))
         });
-        floating(&theme)
+        floating(cx)
             .id("menu")
             .role(Role::Menu)
             .occlude()
@@ -156,7 +162,7 @@ impl Panel {
             .p_1()
             .overflow_y_scroll()
             .font_features(tabular_digits())
-            .children(title.map(|title| note(title, &theme).px_2().py_1()))
+            .children(title.map(|title| note(title, cx).px_2().py_1()))
             .children(rows)
     }
 

@@ -11,8 +11,8 @@ use narabe_macos::NativeWindow;
 
 use crate::{
     desktop::Desktop,
-    theme::tabular_digits,
-    ui::components::{SECTION_SIZE, floating, note},
+    theme::{TITLE, tabular_digits},
+    ui::components::{floating, note},
     windows,
 };
 
@@ -116,7 +116,6 @@ fn open(display_id: gpui_kit::DisplayId, sign: Sign, cx: &mut App) {
 
 impl Render for Sign {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         div()
             .id("sign")
             .role(Role::Status)
@@ -124,7 +123,7 @@ impl Render for Sign {
             .size_full()
             .p(MARGIN)
             .child(
-                floating(theme)
+                floating(cx)
                     .size_full()
                     .rounded(px(10.))
                     .flex()
@@ -138,18 +137,18 @@ impl Render for Sign {
                             .text_size(NUMBER_SIZE)
                             .line_height(NUMBER_SIZE)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.primary)
+                            .text_color(cx.theme().primary)
                             .child(self.number.to_string()),
                     )
                     .child(
                         div()
                             .max_w_full()
                             .truncate()
-                            .text_size(SECTION_SIZE)
+                            .text_size(TITLE)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(self.name.clone()),
                     )
-                    .child(note(self.size.clone(), theme)),
+                    .child(note(self.size.clone(), cx)),
             )
     }
 }

@@ -1,14 +1,17 @@
 //! The field for the size of a display that reports none or a wrong one.
 
 use gpui_kit::{
-    Context, Div, Entity, Focusable as _, KeyDownEvent, Window, component::Theme, div, prelude::*,
+    Context, Div, Entity, Focusable as _, KeyDownEvent, Window,
+    component::{ActiveTheme as _, Disableable as _, button::ButtonVariants as _},
+    div,
+    prelude::*,
 };
 use narabe_core::{Diagonal, Display, DisplayKey, LengthUnit};
 
 use crate::{
     settings::Settings,
     ui::{
-        components::{Button, note},
+        components::{button, note},
         text_input::TextInput,
     },
 };
@@ -26,7 +29,11 @@ pub(super) struct SizeForm {
 
 impl Panel {
     /// Creates the button that shows the size and opens the field.
-    pub(super) fn size_button(&self, display: &Display, cx: &Context<Self>) -> Option<Button> {
+    pub(super) fn size_button(
+        &self,
+        display: &Display,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         if self.size_form.is_some() {
             return None;
         }
@@ -36,8 +43,9 @@ impl Panel {
             |diagonal| format!("Diagonal {} {}", unit.number(diagonal), unit.symbol()),
         );
         let (key, diagonal) = (display.key.clone(), display.diagonal());
-        let button = Button::new("diagonal", label)
-            .hint("Changes the size with which Narabe calculates")
+        let button = button("diagonal", label)
+            .outline()
+            .tooltip("Changes the size with which Narabe calculates")
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.enter_size(key.clone(), diagonal, window, cx);
             }));
@@ -105,12 +113,7 @@ impl Panel {
         cx.notify();
     }
 
-    pub(super) fn size_form(
-        &self,
-        display: &Display,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    pub(super) fn size_form(&self, display: &Display, cx: &mut Context<Self>) -> Option<Div> {
         let form = self
             .size_form
             .as_ref()
@@ -126,19 +129,21 @@ impl Panel {
         });
         let settings = cx.global::<Settings>();
         let reset = settings.diagonals.contains_key(&display.key).then(|| {
-            Button::new("reset-size", "Reset")
-                .hint("Uses the size that the display reports")
+            button("reset-size", "Reset")
+                .outline()
+                .tooltip("Uses the size that the display reports")
                 .on_click(cx.listener(|this, _, window, cx| this.set_size(None, window, cx)))
         });
-        let cancel =
-            Button::new("cancel-size", "Cancel").on_click(cx.listener(|this, _, window, cx| {
+        let cancel = button("cancel-size", "Cancel")
+            .outline()
+            .on_click(cx.listener(|this, _, window, cx| {
                 this.size_form = None;
                 this.focus.focus(window, cx);
                 cx.notify();
             }));
-        let save = Button::new("save-size", "Save")
+        let save = button("save-size", "Save")
             .primary()
-            .enabled(can_save)
+            .disabled(!can_save)
             .on_click(cx.listener(|this, _, window, cx| this.save_size(window, cx)));
         let on_key = cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if event.keystroke.key == "enter" {
@@ -165,9 +170,9 @@ impl Panel {
                 .gap_1()
                 .child(controls)
                 .children(problem.map(|problem| {
-                    note(problem, theme)
+                    note(problem, cx)
                         .debug_selector(|| "size problem".to_owned())
-                        .text_color(theme.danger)
+                        .text_color(cx.theme().danger)
                 })),
         )
     }
