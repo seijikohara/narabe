@@ -325,7 +325,7 @@ These shortcuts work in every app. After the installation, no command has a shor
 | --- | --- |
 | **Match text sizes** | [Matches the texts](#match-the-text-sizes) of all displays with the main display |
 | **Larger text**, **Smaller text** | Selects the next size on the display with the pointer |
-| **Brighter**, **Darker** | Changes the brightness of the display with the pointer by one sixteenth |
+| **Brighter**, **Darker** | Changes the brightness of the display with the pointer by one sixteenth. More than 2 seconds after the last reading or change, Narabe first reads the current brightness. |
 | Name of a desk | Applies the desk |
 
 To set a shortcut:
@@ -408,7 +408,6 @@ To change the displays without a question, use a desk.
 | A display shows no image after a change | Wait 15 seconds, or press <kbd>Esc</kbd>. The earlier arrangement returns. If it does not return, [quit Narabe](#keep-or-revert-a-change). |
 | **Dimmed by software** appears for an external display | The display does not answer commands. If its own menu has a setting for DDC/CI, turn it on, wait 5 seconds, and open the panel again. |
 | The slider returns to its earlier position, or the brightness stays the same | The display ignores the command. Use the buttons on it. |
-| **Brighter** or **Darker** jumps to an unexpected value | The brightness changed without Narabe. Open the panel, so that Narabe reads the current value. |
 | **Match text sizes** is not available | Point to the button to see [the reason](#match-the-text-sizes) |
 | The texts still have a small difference | macOS offers no closer size for this display |
 | Two equal displays have the wrong sides | Click **Swap** |

@@ -158,7 +158,6 @@ A closed panel needs no timer. Narabe then waits until macOS reports a change of
 - **After the end of Narabe:** macOS ends the dimming by software when Narabe quits. Narabe saves the dimming of each display, and applies it again at the next start.
 - **Private functions:** The brightness needs functions of macOS without a public interface. If a later version of macOS does not contain them, Narabe dims by software.
 - **Keys for the brightness:** Narabe does not react to the brightness keys of the keyboard. You can set your own shortcuts.
-- **Old values:** The shortcuts **Brighter** and **Darker** continue from the last brightness that Narabe read or set. Open the panel to read the current value.
 
 ### Desks and shortcuts
 

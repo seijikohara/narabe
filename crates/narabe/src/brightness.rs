@@ -60,7 +60,9 @@ pub enum Command {
     /// Reads the brightness again. The user can change it with the keyboard. The
     /// thread also searches for the method again if a display did not answer.
     Read,
-    /// Reads the brightness again without a search, which would delay a shortcut.
+    /// Reads the brightness again before a shortcut changes it. The thread searches
+    /// only for the method of a display that lost its connection, because each other
+    /// search would delay the shortcut.
     Measure,
     /// Reads the color profiles again, and darkens the images again. macOS removes
     /// the change of an image when the Mac wakes up, when a display connects, and
@@ -259,6 +261,7 @@ fn run<D: Dimmer>(
         let mut has_to_read = !ignored.is_empty();
         let mut displays = None;
         let mut has_to_search = false;
+        let mut can_reconnect = false;
         let mut has_to_restore = false;
         let mut changes = BTreeMap::new();
         for command in command.into_iter().chain(commands.try_iter()) {
@@ -267,8 +270,12 @@ fn run<D: Dimmer>(
                 Command::Read => {
                     has_to_read = true;
                     has_to_search = true;
+                    can_reconnect = true;
                 }
-                Command::Measure => has_to_read = true,
+                Command::Measure => {
+                    has_to_read = true;
+                    can_reconnect = true;
+                }
                 Command::Restore => has_to_restore = true,
                 Command::Change(DisplayBrightness { key, level }) => {
                     changes.insert(key, level);
@@ -330,7 +337,7 @@ fn run<D: Dimmer>(
                 let ignored = ignored.get(key).copied();
                 let mut level = ignored.or_else(|| control.level());
                 // The connection can end without a report of macOS.
-                if level.is_none() && has_to_search && control.search_again(connect, times.search) {
+                if level.is_none() && can_reconnect && control.search_again(connect, times.search) {
                     level = control.level();
                 }
                 Reading {
