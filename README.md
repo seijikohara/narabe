@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" alt="" width="112">
+<img src="docs/images/icon.png" alt="Icon of Narabe" width="112">
 
 # Narabe
 
@@ -10,7 +10,7 @@
 [![Latest release](https://img.shields.io/github/v/release/seijikohara/narabe?label=release)](https://github.com/seijikohara/narabe/releases/latest)
 [![License](https://img.shields.io/github/license/seijikohara/narabe)](LICENSE)
 
-[Install](#install) | [First steps](#first-steps) | [Limits](#limits) | [User guide](docs/guide.md) | [Contribute](CONTRIBUTING.md)
+[Install](#install) | [First steps](#first-steps) | [Performance](#performance) | [Limits](#limits) | [User guide](docs/guide.md) | [Contribute](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dark.png">
