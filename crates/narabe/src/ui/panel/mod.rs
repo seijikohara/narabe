@@ -10,8 +10,8 @@ mod text_size;
 use std::collections::BTreeMap;
 
 use gpui_kit::{
-    App, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render, Size, Subscription,
-    Window,
+    App, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render, SharedString, Size,
+    Stateful, Subscription, Window,
     component::{
         ActiveTheme as _, Disableable as _,
         button::ButtonVariants as _,
@@ -41,7 +41,7 @@ use crate::{
     },
 };
 use arrangement::{Draft, Drag};
-use menu::{Menu, MenuItem};
+use menu::{MenuButton, MenuItem};
 use size_form::SizeForm;
 
 /// The size before the first measurement of the content.
@@ -72,14 +72,13 @@ pub struct Panel {
     draft: Option<Draft>,
     /// The size of the desktop below the pointer.
     preview: Option<narabe_core::DesktopSize>,
-    menu: Option<Menu>,
     /// The brightness of the selected display.
     slider: Entity<SliderState>,
     /// The name of a desk that the user saves now.
     new_desk: Option<Entity<InputState>>,
     /// The size of a display that the user enters now.
     size_form: Option<SizeForm>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 /// Opens or closes the panel.
@@ -113,7 +112,6 @@ impl Panel {
             drag: None,
             draft: None,
             preview: None,
-            menu: None,
             new_desk: None,
             size_form: None,
             _subscriptions: [
@@ -129,6 +127,8 @@ impl Panel {
                     cx.notify();
                 }),
                 cx.observe_global::<Settings>(|_, cx| cx.notify()),
+                // An open list or a button disappears together with its display.
+                cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
                 cx.on_release(|_, cx| menu_bar::set_highlighted(false, cx)),
             ],
             slider,
@@ -155,17 +155,14 @@ impl Panel {
 
     /// Ends the innermost activity, or closes the panel.
     fn on_close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
-        let has_other_activity = self.drag.is_some()
-            || self.menu.is_some()
-            || self.new_desk.is_some()
-            || self.size_form.is_some();
+        let has_other_activity =
+            self.drag.is_some() || self.new_desk.is_some() || self.size_form.is_some();
         if !has_other_activity && self.draft.take().is_some() {
             // The focus stays on the display, so the user can move it again.
             cx.notify();
             return;
         }
         let is_active = self.drag.take().is_some()
-            || self.menu.take().is_some()
             || self.new_desk.take().is_some()
             || self.size_form.take().is_some()
             || self.preview.take().is_some();
@@ -182,7 +179,7 @@ impl Panel {
         display: &Display,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let desktop = self.desktop.read(cx);
         let key = display.key.clone();
         let label = desktop.label(&key).unwrap_or(&display.name).to_owned();
@@ -212,6 +209,8 @@ impl Panel {
         };
         let is_mirror = source.is_some();
         div()
+            // An open list belongs to one display, so it closes with the selection.
+            .id(SharedString::from(display.key.0.clone()))
             .flex()
             .flex_col()
             .gap_4()
@@ -366,7 +365,7 @@ impl Panel {
             .child(mirror)
     }
 
-    fn mirror_menu(&self, key: &DisplayKey, cx: &mut Context<Self>) -> Div {
+    fn mirror_menu(&self, key: &DisplayKey, cx: &mut Context<Self>) -> MenuButton {
         let desktop = self.desktop.read(cx);
         let items = desktop
             .labeled_displays()
@@ -380,8 +379,8 @@ impl Panel {
                 })
             })
             .collect();
-        let button = button("mirror", "Mirror").tooltip("Shows the image of another display");
-        self.menu_button(Menu::Mirror, button, Some("Show the image of"), items, cx)
+        let tooltip = "Shows the image of another display";
+        MenuButton::new("mirror", "Mirror", tooltip, items, cx).title("Show the image of")
     }
 
     fn footer(cx: &App) -> Div {
@@ -471,6 +470,5 @@ impl Render for Panel {
             .bg(glass(cx))
             .overflow_y_scroll()
             .child(content)
-            .children(self.menu.map(|_| Self::menu_backdrop(cx)))
     }
 }

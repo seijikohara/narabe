@@ -14,12 +14,12 @@ use narabe_core::{DesktopSize, Display, SizeRange};
 
 use crate::{
     theme::tabular_digits,
-    ui::components::{button, control, note, section_title},
+    ui::components::{control, note, section_title},
 };
 
 use super::{
     Panel,
-    menu::{Menu, MenuItem},
+    menu::{MenuButton, MenuItem},
 };
 
 /// The size of a body text of macOS in points.
@@ -77,8 +77,8 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .child(section_title("Text size").flex_1())
-                    .child(self.size_menu(display, cx))
-                    .children(self.rate_menu(display, cx)),
+                    .child(Self::size_menu(display, cx))
+                    .children(Self::rate_menu(display, cx)),
             )
             .when(has_choice, |this| {
                 this.child(self.steps(display, sizes, cx)).child(
@@ -315,7 +315,7 @@ impl Panel {
             )
     }
 
-    fn size_menu(&self, display: &Display, cx: &mut Context<Self>) -> Div {
+    fn size_menu(display: &Display, cx: &Context<Self>) -> MenuButton {
         let current = display.placement.mode.size;
         let items = display
             .sizes(SizeRange::All)
@@ -329,12 +329,11 @@ impl Panel {
                 .note((!size.is_sharp()).then_some(LOW_RESOLUTION))
             })
             .collect();
-        let button = button("sizes", current.to_string()).tooltip("Shows all sizes");
-        self.menu_button(Menu::Sizes, button, None, items, cx)
+        MenuButton::new("sizes", current.to_string(), "Shows all sizes", items, cx)
     }
 
     /// Returns `None` if the display has one refresh rate.
-    fn rate_menu(&self, display: &Display, cx: &mut Context<Self>) -> Option<Div> {
+    fn rate_menu(display: &Display, cx: &Context<Self>) -> Option<MenuButton> {
         let mode = display.placement.mode;
         let rates = display.refresh_rates(mode.size);
         if rates.len() < 2 {
@@ -354,8 +353,8 @@ impl Panel {
                 })
             })
             .collect();
-        let button = button("rates", mode.refresh_rate.to_string()).tooltip("Refresh rate");
-        Some(self.menu_button(Menu::RefreshRates, button, None, items, cx))
+        let label = mode.refresh_rate.to_string();
+        Some(MenuButton::new("rates", label, "Refresh rate", items, cx))
     }
 }
 

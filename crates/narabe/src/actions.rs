@@ -1,11 +1,15 @@
 //! Commands, key bindings, and menus.
 
 use gpui_kit::{
-    App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions, component::input,
+    App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions,
+    base::actions::{Cancel, SelectDown, SelectUp},
+    component::input,
 };
 
 /// The key context of every window.
 pub const WINDOW_CONTEXT: &str = "Narabe";
+/// The key context of an open list. The library defines the name.
+const LIST_CONTEXT: &str = "PopupMenu";
 
 /// The website of the project.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -44,7 +48,7 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &OpenWebsite, cx| cx.open_url(REPOSITORY));
 
-    let window = Some(WINDOW_CONTEXT);
+    let (window, list) = (Some(WINDOW_CONTEXT), Some(LIST_CONTEXT));
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-h", Hide, None),
@@ -55,6 +59,10 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-m", Minimize, window),
         KeyBinding::new("tab", FocusNextControl, window),
         KeyBinding::new("shift-tab", FocusPreviousControl, window),
+        // The focus must stay in an open list, so that Escape closes the list first.
+        KeyBinding::new("cmd-w", Cancel, list),
+        KeyBinding::new("tab", SelectDown, list),
+        KeyBinding::new("shift-tab", SelectUp, list),
     ]);
     cx.set_menus(menus());
 }

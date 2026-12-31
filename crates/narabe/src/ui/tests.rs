@@ -14,7 +14,7 @@ use gpui_kit::{
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 use narabe_core::{
-    Display, DisplayBrightness, DisplayKey, Layout, LengthUnit, RefreshRate, TRIAL_TIME,
+    Display, DisplayBrightness, DisplayKey, Layout, LengthUnit, RefreshRate, SizeRange, TRIAL_TIME,
 };
 use narabe_macos::{Error, KeyPress, Lifetime, LoginItemStatus};
 
@@ -219,9 +219,56 @@ fn a_click_beside_a_list_only_closes_it(cx: &mut TestAppContext) {
     assert!(control("1024 × 768", cx).is_none());
     assert_eq!(fixture.requests(), []);
 
-    click("1920 × 1080", cx);
-    cx.simulate_keystrokes("escape");
+    // The click has no effect after the list closed, and the next click works.
+    click("step 1280", cx);
+    assert_eq!(width(&fixture.trial(), LEFT), 1_280);
+}
+
+#[gpui_kit::test]
+fn the_keys_select_a_size_in_the_list(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    // The keys pass the three displays.
+    cx.simulate_keystrokes("tab tab tab tab");
+    press("enter", cx);
+    assert!(control("1024 × 768", cx).is_some());
+    // The list starts at the current size. The Tab key moves in the list.
+    cx.simulate_keystrokes("down shift-tab tab enter");
+    let sizes = fixture.desktop.read_with(cx, |desktop, _| {
+        desktop.display(&key(LEFT)).unwrap().sizes(SizeRange::All)
+    });
+    let current = sizes.iter().position(|size| size.width == 1_920).unwrap();
+    assert_eq!(width(&fixture.trial(), LEFT), sizes[current + 1].width);
     assert!(control("1024 × 768", cx).is_none());
+}
+
+#[gpui_kit::test]
+fn escape_closes_a_list_before_the_other_activities(cx: &mut TestAppContext) {
+    let (_, panel, cx) = open_panel(cx);
+    click("Save as desk…", cx);
+    for close in ["escape", "cmd-w", "tab escape"] {
+        click("1920 × 1080", cx);
+        assert!(control("1024 × 768", cx).is_some());
+        cx.simulate_keystrokes(close);
+        assert!(control("1024 × 768", cx).is_none(), "{close}");
+        assert!(control("Name of the desk", cx).is_some(), "{close}");
+    }
+    cx.simulate_keystrokes("escape");
+    assert!(control("Name of the desk", cx).is_none());
+    drop(panel);
+}
+
+#[gpui_kit::test]
+fn a_list_disappears_with_its_display(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    click("60 Hz", cx);
+    assert!(control("30 Hz", cx).is_some());
+    fixture.mac.state.borrow_mut().displays = vec![fixtures::built_in()];
+    fixture.desktop.update(cx, Desktop::refresh);
+    cx.run_until_parked();
+    assert!(control("30 Hz", cx).is_none());
+    // The panel still gets the keys and the clicks.
+    click("Save as desk…", cx);
+    assert!(control("Name of the desk", cx).is_some());
 }
 
 #[gpui_kit::test]
