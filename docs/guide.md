@@ -241,7 +241,7 @@ macOS can restore only the images of all displays together.
 
 With the other two methods, Narabe sends nothing after a reconnection, because the display keeps its value.
 When Narabe quits, macOS also removes the dimming by software. Narabe saves the dimming of each display, and applies it again at its next start.
-If macOS rejects the saved dimming, Narabe keeps the saved value.
+If macOS rejects the saved dimming, Narabe keeps the saved value. If you then select another brightness, your value replaces the saved value.
 Narabe tries again after a sleep, after a change of the displays, and when you open the panel.
 
 ## Save an arrangement as a desk

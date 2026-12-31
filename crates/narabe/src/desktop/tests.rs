@@ -877,6 +877,28 @@ fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_rejected_choice_replaces_the_saved_dimming(cx: &mut TestAppContext) {
+    let mut rejection = fixtures::readings();
+    rejection[1].level = Some(1.);
+    rejection[1].last_change = LastChange::Rejected;
+    for (choice, dimming) in [(0.6, vec![(key(RIGHT), 0.6)]), (1., vec![])] {
+        let mut fixture = start_with_dimming(cx);
+        fixture.readings.unbounded_send(rejection.clone()).unwrap();
+        fixture.advance(SAVE_DELAY);
+        assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.25)]);
+
+        fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), choice, cx));
+        fixture.mac.commands();
+        fixture.readings.unbounded_send(rejection.clone()).unwrap();
+        fixture.advance(SAVE_DELAY);
+        assert_eq!(fixture.saved_dimming(), dimming);
+        // The next reading starts an attempt with the choice of the user.
+        fixture.read(BrightnessMethod::Image, 1.);
+        assert_eq!(fixture.brightness_levels(), dimming);
+    }
+}
+
+#[gpui::test]
 fn a_request_before_the_first_reading_replaces_the_saved_dimming(cx: &mut TestAppContext) {
     let mut fixture = Fixture::with_readings(settings_with_dimming(), Vec::new(), cx);
     fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.75, cx));

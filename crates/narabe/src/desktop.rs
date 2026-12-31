@@ -2,7 +2,7 @@
 
 use std::{
     any::Any,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     mem,
     time::{Duration, Instant},
 };
@@ -41,7 +41,8 @@ const VISIBLE_DIFFERENCE: f32 = 0.02;
 /// step. The user can change it with the keyboard or with the buttons on the display.
 const FRESH_TIME: Duration = Duration::from_secs(2);
 /// The time between the last change of the brightness and the change of the
-/// settings. The app does not save each position of a moving slider.
+/// settings. The app saves each position of a moving slider only for a display that
+/// already has a saved dimming.
 const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 /// The global access to the state.
@@ -596,6 +597,7 @@ impl Desktop {
     pub fn set_brightness(&mut self, key: &DisplayKey, level: f32, cx: &mut Context<Self>) {
         self.trial_brightness
             .retain(|brightness| brightness.key != *key);
+        replace_saved_dimming(key, level.clamp(0., 1.), cx);
         self.request_brightness(key, level, cx);
     }
 
@@ -1039,6 +1041,23 @@ impl Desktop {
         }
         .ok_or_else(|| "The display is not connected".to_owned())
     }
+}
+
+/// Replaces the saved dimming of a display with the choice of the user. If macOS
+/// rejects the choice, the next attempt must not use the earlier value.
+fn replace_saved_dimming(key: &DisplayKey, level: f32, cx: &mut App) {
+    settings::change(cx, |settings| {
+        if let Entry::Occupied(mut saved) = settings.dimming.entry(key.clone()) {
+            match DimmedLevel::new(level) {
+                Some(level) => {
+                    saved.insert(level);
+                }
+                None => {
+                    saved.remove();
+                }
+            }
+        }
+    });
 }
 
 /// Returns whether macOS rejected the dimming of an image that is not dark.
