@@ -252,13 +252,12 @@ fn run<D: Dimmer>(
     let mut received_changes = 0;
     let mut unchecked = Unchecked::default();
     while let Ok(command) = unchecked.wait(commands) {
-        let ignored = if command.is_none() {
+        let mut ignored = if command.is_none() {
             unchecked.check(&mut controls)
         } else {
             BTreeMap::new()
         };
-        // The slider must return to the real value.
-        let mut has_to_read = !ignored.is_empty();
+        let mut has_to_read = false;
         let mut displays = None;
         let mut has_to_search = false;
         let mut can_reconnect = false;
@@ -318,6 +317,8 @@ fn run<D: Dimmer>(
         }
         let mut rejected = BTreeSet::new();
         for (key, level) in changes {
+            // The change arrived during the check, so the result is too old.
+            ignored.remove(&key);
             let Some(control) = controls.get_mut(&key) else {
                 continue;
             };
@@ -332,6 +333,8 @@ fn run<D: Dimmer>(
                 unchecked.due = Some(Instant::now() + times.check);
             }
         }
+        // The slider must return to the real value.
+        has_to_read |= !ignored.is_empty();
         if has_to_read {
             let values = controls.iter_mut().map(|(key, control)| {
                 let ignored = ignored.get(key).copied();
@@ -393,6 +396,8 @@ mod tests {
         level: f32,
         answers: bool,
         accepts_changes: bool,
+        /// The only value that the display rejects.
+        rejected_level: Option<f32>,
         log: Log,
         /// Whether the display accepts a change without an effect.
         ignores_changes: bool,
@@ -402,6 +407,9 @@ mod tests {
         restorations: Arc<AtomicUsize>,
         /// The number of values in the log when the thread read the color profiles.
         resets: Arc<Mutex<Vec<usize>>>,
+        /// Sends a change of the user during the second reading, which is the
+        /// check of the first change.
+        user: Arc<Mutex<Option<(Worker, DisplayBrightness)>>>,
     }
 
     impl Default for FakeDimmer {
@@ -411,11 +419,13 @@ mod tests {
                 level: 0.8,
                 answers: true,
                 accepts_changes: true,
+                rejected_level: None,
                 log: Log::default(),
                 ignores_changes: false,
                 readings: Arc::default(),
                 restorations: Arc::default(),
                 resets: Arc::default(),
+                user: Arc::default(),
             }
         }
     }
@@ -426,12 +436,17 @@ mod tests {
         }
 
         fn level(&mut self) -> Result<f32, Error> {
-            self.readings.fetch_add(1, Ordering::Relaxed);
+            let earlier_readings = self.readings.fetch_add(1, Ordering::Relaxed);
+            if earlier_readings == 1
+                && let Some((worker, change)) = self.user.lock().unwrap().take()
+            {
+                worker.change(change.key, change.level);
+            }
             self.answers.then_some(self.level).ok_or(Error::Brightness)
         }
 
         fn set_level(&mut self, level: f32) -> Result<(), Error> {
-            if !self.accepts_changes {
+            if !self.accepts_changes || self.rejected_level == Some(level) {
                 return Err(Error::Brightness);
             }
             if !self.ignores_changes {
@@ -782,6 +797,47 @@ mod tests {
         for method in [BrightnessMethod::System, BrightnessMethod::Image] {
             assert_eq!(check(dimmer(method, true, true)), (None, 0), "{method:?}");
         }
+    }
+
+    /// Changes the brightness of a display that ignores each change. The user changes
+    /// the brightness again during the check. Returns the answers of the thread.
+    fn change_during_check(level: f32, accepts_changes: bool) -> Vec<Reading> {
+        let key = fixtures::key(fixtures::LEFT);
+        let (sender, mut readings) = unbounded();
+        let (commands, receiver) = channel();
+        let worker = Worker::from(commands.clone());
+        worker.connect(vec![fixtures::displays().remove(0)]);
+        worker.change(key.clone(), 0.2);
+        drop(worker);
+        let change = DisplayBrightness { key, level };
+        let user = Arc::new(Mutex::new(Some((Worker::from(commands), change))));
+        let connect = |_: &Display| FakeDimmer {
+            method: BrightnessMethod::Command,
+            ignores_changes: true,
+            rejected_level: (!accepts_changes).then_some(level),
+            user: user.clone(),
+            ..FakeDimmer::default()
+        };
+        let times = Times {
+            check: Duration::from_millis(5),
+            ..Times::default()
+        };
+        run(&connect, &receiver, &sender, times);
+        let answers = std::iter::from_fn(|| readings.try_recv().ok());
+        answers.map(|mut readings| readings.remove(0)).collect()
+    }
+
+    #[test]
+    fn a_change_during_the_check_replaces_its_result() {
+        // The display has the brightness of the second change.
+        let answers = change_during_check(0.8, true);
+        assert_eq!(answers.len(), 1, "{answers:?}");
+        assert_eq!(answers[0].changes, 1);
+
+        let answers = change_during_check(0.4, false);
+        assert_eq!(answers.len(), 2, "{answers:?}");
+        assert_eq!(answers[1].last_change, LastChange::Rejected);
+        assert_eq!((answers[1].level, answers[1].changes), (Some(0.8), 2));
     }
 
     #[test]
