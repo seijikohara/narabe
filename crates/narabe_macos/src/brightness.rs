@@ -24,8 +24,8 @@ const MINIMUM_BACKLIGHT: f32 = 1. / 16.;
 /// The part of the light that a darkened image keeps at the brightness 0. Texts
 /// stay readable in a bright room.
 const MINIMUM_LIGHT: f32 = 0.2;
-/// The smallest maximum of a table that a color profile can set. A darker table
-/// belongs to a change that macOS has not finished.
+/// The smallest maximum of a table that the app accepts as the original one. An
+/// image with a darker original table would stay dark at each brightness.
 const MINIMUM_MAXIMUM: f32 = 0.5;
 
 /// How the app changes the brightness of a display.

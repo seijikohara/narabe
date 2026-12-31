@@ -846,11 +846,11 @@ fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
     use brightness::Command::{Change, Check, Read, Restore};
     let mut fixture = start_with_dimming(cx);
     let saved = [(key(RIGHT), 0.25)];
-    let dimming = Change(DisplayBrightness {
+    let dimming = [Change(DisplayBrightness {
         key: key(RIGHT),
         level: 0.25,
-    });
-    assert_eq!(fixture.mac.commands(), [dimming.clone()]);
+    })];
+    assert_eq!(fixture.mac.commands(), dimming);
     let mut rejection = fixtures::readings();
     rejection[1].level = Some(1.);
     rejection[1].last_change = LastChange::Rejected;
@@ -867,7 +867,7 @@ fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
         fixture.update(|desktop, _| desktop.restore_images());
         assert_eq!(fixture.mac.commands(), [Restore, Read]);
         fixture.read(BrightnessMethod::Image, 1.);
-        assert_eq!(fixture.mac.commands(), [dimming.clone()]);
+        assert_eq!(fixture.mac.commands(), dimming);
     }
     fixture.read(BrightnessMethod::Image, 0.25);
     fixture.advance(SAVE_DELAY);
