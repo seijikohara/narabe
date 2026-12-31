@@ -51,6 +51,9 @@ pub trait Dimmer {
     /// Restores the images of all displays, and reads their color profiles again.
     /// Set the level of each display again after the call.
     fn reset_images(&self);
+    /// Accepts the current images after a reset that [`Self::needs_reset`] caused.
+    /// macOS can reject the levels, and the next check must not start another reset.
+    fn settle_images(&self);
 }
 
 /// Registers the shortcuts that work in every app.
@@ -128,6 +131,10 @@ impl Dimmer for BrightnessControl {
 
     fn reset_images(&self) {
         Self::reset_images(self);
+    }
+
+    fn settle_images(&self) {
+        Self::settle_images(self);
     }
 }
 

@@ -70,7 +70,8 @@ pub enum Command {
     Restore,
     /// Does the same as [`Self::Restore`], but only if macOS replaced the table of a
     /// dark image. [`Self::Restore`] itself can cause a report about the profiles,
-    /// and the images would flash again after each one.
+    /// and the images would flash again after each one. If macOS does not accept the
+    /// dimming, the next attempt needs another table of macOS or [`Self::Restore`].
     Check,
     Change(DisplayBrightness),
 }
@@ -313,13 +314,13 @@ fn run<D: Dimmer>(
                 control.search_again(connect, times.search);
             }
         }
-        // One call checks or restores the images of all displays.
-        let image = controls
-            .values()
-            .find(|control| control.dimmer.method() == BrightnessMethod::Image);
-        has_to_restore |= has_to_check && image.is_some_and(|image| image.dimmer.needs_reset());
-        if has_to_restore {
-            if let Some(image) = image {
+        // After a connection or a sleep, macOS can accept the images later. The next
+        // check must then find them.
+        let has_to_settle = has_to_check
+            && !has_to_restore
+            && image_of(&controls).is_some_and(|image| image.dimmer.needs_reset());
+        if has_to_restore || has_to_settle {
+            if let Some(image) = image_of(&controls) {
                 image.dimmer.reset_images();
             }
             for (key, control) in &mut controls {
@@ -345,6 +346,9 @@ fn run<D: Dimmer>(
                 unchecked.levels.insert(key, level);
                 unchecked.due = Some(Instant::now() + times.check);
             }
+        }
+        if has_to_settle && let Some(image) = image_of(&controls) {
+            image.dimmer.settle_images();
         }
         // The slider must return to the real value.
         has_to_read |= !ignored.is_empty();
@@ -375,6 +379,13 @@ fn run<D: Dimmer>(
             }
         }
     }
+}
+
+/// Returns one of the displays whose images the app darkens. One call of it checks,
+/// restores, or accepts the images of all displays.
+fn image_of<D: Dimmer>(controls: &BTreeMap<DisplayKey, Control<D>>) -> Option<&Control<D>> {
+    let mut controls = controls.values();
+    controls.find(|control| control.dimmer.method() == BrightnessMethod::Image)
 }
 
 /// Darkens the image of a display again. The other methods change the display
@@ -423,6 +434,8 @@ mod tests {
         restorations: Arc<AtomicUsize>,
         /// The number of values in the log when the thread read the color profiles.
         resets: Arc<Mutex<Vec<usize>>>,
+        /// The number of values in the log when the thread accepted the images.
+        settlements: Arc<Mutex<Vec<usize>>>,
         /// Whether a dark image has another table than the one of the app.
         needs_reset: bool,
         /// Sends a change of the user during the second reading, which is the
@@ -443,6 +456,7 @@ mod tests {
                 readings: Arc::default(),
                 restorations: Arc::default(),
                 resets: Arc::default(),
+                settlements: Arc::default(),
                 needs_reset: false,
                 user: Arc::default(),
             }
@@ -496,6 +510,11 @@ mod tests {
         fn reset_images(&self) {
             let count = self.log.lock().unwrap().len();
             self.resets.lock().unwrap().push(count);
+        }
+
+        fn settle_images(&self) {
+            let count = self.log.lock().unwrap().len();
+            self.settlements.lock().unwrap().push(count);
         }
     }
 
@@ -595,6 +614,36 @@ mod tests {
         assert_eq!(check(Image, true), all);
         assert_eq!(check(Image, false), nothing);
         assert_eq!(check(Command, true), nothing);
+    }
+
+    #[test]
+    fn only_a_check_accepts_the_images_after_all_changes() {
+        let settle = |send: fn(&Worker)| {
+            let settlements = Arc::<Mutex<Vec<usize>>>::default();
+            let (sender, _readings) = unbounded();
+            let (commands, receiver) = channel();
+            let log = Log::default();
+            let worker = Worker::from(commands);
+            worker.connect(fixtures::displays());
+            send(&worker);
+            drop(worker);
+            let connect = |_: &Display| FakeDimmer {
+                log: log.clone(),
+                settlements: settlements.clone(),
+                needs_reset: true,
+                ..FakeDimmer::default()
+            };
+            run(&connect, &receiver, &sender, Times::default());
+            settlements.lock().unwrap().clone()
+        };
+        assert_eq!(settle(Worker::check), [3]);
+        // The Mac can accept the levels later after it wakes up.
+        assert_eq!(settle(Worker::restore), [0; 0]);
+        let both = |worker: &Worker| {
+            worker.check();
+            worker.restore();
+        };
+        assert_eq!(settle(both), [0; 0]);
     }
 
     #[test]

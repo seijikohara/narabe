@@ -236,6 +236,9 @@ It waits at least 5 seconds between two attempts. When the display answers, Nara
 
 macOS removes the dimming by software after a sleep, when a display connects, or when you select another color profile.
 Narabe then restores the image for a moment, reads the color profile, and applies the dimming again.
+If macOS rejects the dimming after a change of the color profile, the image stays bright.
+Narabe tries again when you change the brightness, after a sleep, after a change of the displays, and after the next change of the profile.
+
 All dimmed images also become bright for a moment when you start to dim another display, or when you return a display to 100%.
 macOS can restore only the images of all displays together.
 
