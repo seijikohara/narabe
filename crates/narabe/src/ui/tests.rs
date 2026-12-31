@@ -14,7 +14,7 @@ use narabe_macos::{Error, Lifetime, LoginItemStatus};
 
 use crate::{
     actions,
-    brightness::{Command, Reading},
+    brightness::{Command, LastChange, Reading},
     desktop::{Desktop, Notice},
     fixtures::{self, BUILT_IN, FakeMac, LEFT, RIGHT, key},
     login_item::fake::FakeLoginItem,
@@ -662,6 +662,31 @@ fn a_display_that_does_not_answer_has_no_slider(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click("Brightness", cx);
     assert_eq!(fixture.brightness_changes(), []);
+}
+
+#[gpui::test]
+fn the_panel_shows_a_change_without_an_effect(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    let has_note = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.debug_bounds("brightness note").is_some()
+    };
+    let read = |changes| {
+        let mut readings = fixtures::readings();
+        readings[0].last_change = LastChange::Ignored;
+        readings[0].changes = changes;
+        fixture._readings.unbounded_send(readings).unwrap();
+    };
+    assert!(!has_note(cx));
+    click("Brightness", cx);
+    read(1);
+    assert!(has_note(cx));
+    // The next change is a new attempt.
+    click("Brightness", cx);
+    assert!(!has_note(cx));
+    // The thread checked the earlier change.
+    read(1);
+    assert!(!has_note(cx));
 }
 
 #[gpui::test]

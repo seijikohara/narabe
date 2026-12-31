@@ -6,7 +6,8 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::mpsc::{Receiver, Sender, channel},
+    mem,
+    sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
     time::{Duration, Instant},
 };
@@ -20,6 +21,12 @@ use crate::system::Dimmer;
 /// The shortest time between two searches for the method of a display. A display
 /// that does not answer blocks the thread for about half a second.
 const SEARCH_INTERVAL: Duration = Duration::from_secs(5);
+/// The time between the last change of a display and the check of its value. Some
+/// displays change their brightness gradually.
+const CHECK_DELAY: Duration = Duration::from_secs(1);
+/// The largest difference between a requested and an actual value that is only a
+/// rounding. A display with ten steps rounds by up to 0.05.
+const ROUNDING: f32 = 0.055;
 
 /// The brightness of a display.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,11 +35,21 @@ pub struct Reading {
     pub method: BrightnessMethod,
     /// The brightness from 0 to 1. `None` means that the display does not answer.
     pub level: Option<f32>,
-    /// Whether the display accepted the last change.
-    pub accepts_changes: bool,
+    pub last_change: LastChange,
     /// The number of changes for all displays that the thread received before the
     /// reading. A reading with a smaller number than the last request is too old.
     pub changes: u64,
+}
+
+/// The answer of a display to the last change of its brightness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LastChange {
+    /// The display accepted the change, or there was none.
+    Accepted,
+    /// The display answered with an error.
+    Rejected,
+    /// The display received the command, but it still has another brightness.
+    Ignored,
 }
 
 /// A command for the thread.
@@ -71,7 +88,7 @@ impl Worker {
         let (commands, receiver) = channel();
         let result = thread::Builder::new()
             .name("brightness".to_owned())
-            .spawn(move || run(&connect, &receiver, &readings, SEARCH_INTERVAL));
+            .spawn(move || run(&connect, &receiver, &readings, Times::default()));
         if let Err(error) = result {
             log::error!("Cannot start the thread for the brightness: {error}");
         }
@@ -154,21 +171,91 @@ impl<D: Dimmer> Control<D> {
     }
 }
 
+/// The times of the thread. The tests use shorter ones.
+#[derive(Clone, Copy, Debug)]
+struct Times {
+    /// See [`SEARCH_INTERVAL`].
+    search: Duration,
+    /// See [`CHECK_DELAY`].
+    check: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Self {
+            search: SEARCH_INTERVAL,
+            check: CHECK_DELAY,
+        }
+    }
+}
+
+/// The changes that a display possibly ignored.
+#[derive(Default)]
+struct Unchecked {
+    levels: BTreeMap<DisplayKey, f32>,
+    /// The time of the check. `None` means that no change waits for it.
+    due: Option<Instant>,
+}
+
+impl Unchecked {
+    /// Waits for the next command. Returns `Ok(None)` if the time of the check
+    /// comes first, and an error if no command can follow.
+    fn wait(&self, commands: &Receiver<Command>) -> Result<Option<Command>, RecvTimeoutError> {
+        let Some(due) = self.due else {
+            let command = commands.recv();
+            return command
+                .map(Some)
+                .map_err(|_| RecvTimeoutError::Disconnected);
+        };
+        match commands.recv_timeout(due.saturating_duration_since(Instant::now())) {
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
+    /// Reads each changed value once. Returns the values of the displays that
+    /// ignored the change. A display that does not answer is not one of them.
+    fn check<D: Dimmer>(
+        &mut self,
+        controls: &mut BTreeMap<DisplayKey, Control<D>>,
+    ) -> BTreeMap<DisplayKey, f32> {
+        self.due = None;
+        let levels = mem::take(&mut self.levels).into_iter();
+        levels
+            .filter_map(|(key, requested)| {
+                let actual = controls.get_mut(&key)?.level()?;
+                (!is_same_level(requested, actual)).then_some((key, actual))
+            })
+            .collect()
+    }
+}
+
+fn is_same_level(requested: f32, actual: f32) -> bool {
+    (requested - actual).abs() <= ROUNDING
+}
+
 fn run<D: Dimmer>(
     connect: &impl Fn(&Display) -> D,
     commands: &Receiver<Command>,
     readings: &UnboundedSender<Vec<Reading>>,
-    search_interval: Duration,
+    times: Times,
 ) {
     let mut controls: BTreeMap<DisplayKey, Control<D>> = BTreeMap::new();
     let mut received_changes = 0;
-    while let Ok(command) = commands.recv() {
+    let mut unchecked = Unchecked::default();
+    while let Ok(command) = unchecked.wait(commands) {
+        let ignored = if command.is_none() {
+            unchecked.check(&mut controls)
+        } else {
+            BTreeMap::new()
+        };
+        // The slider must return to the real value.
+        let mut has_to_read = !ignored.is_empty();
         let mut displays = None;
-        let mut has_to_read = false;
         let mut has_to_search = false;
         let mut has_to_restore = false;
         let mut changes = BTreeMap::new();
-        for command in std::iter::once(command).chain(commands.try_iter()) {
+        for command in command.into_iter().chain(commands.try_iter()) {
             match command {
                 Command::Connect(connected) => displays = Some(connected),
                 Command::Read => {
@@ -198,7 +285,7 @@ fn run<D: Dimmer>(
         }
         if has_to_search {
             for control in controls.values_mut() {
-                control.search_again(connect, search_interval);
+                control.search_again(connect, times.search);
             }
         }
         if has_to_restore {
@@ -217,30 +304,39 @@ fn run<D: Dimmer>(
         }
         let mut rejected = BTreeSet::new();
         for (key, level) in changes {
-            let control = controls.get_mut(&key);
-            let result = control.map(|control| control.set_level(level));
-            if let Some(Err(error)) = result {
+            let Some(control) = controls.get_mut(&key) else {
+                continue;
+            };
+            if let Err(error) = control.set_level(level) {
                 log::warn!("Cannot change the brightness of {}: {error}", key.0);
+                unchecked.levels.remove(&key);
                 rejected.insert(key);
-                // The slider must return to the real value.
                 has_to_read = true;
+            } else if control.dimmer.method() == BrightnessMethod::Command {
+                // The commands over the cable have no confirmation.
+                unchecked.levels.insert(key, level);
+                unchecked.due = Some(Instant::now() + times.check);
             }
         }
         if has_to_read {
             let values = controls.iter_mut().map(|(key, control)| {
-                let mut level = control.level();
+                let ignored = ignored.get(key).copied();
+                let mut level = ignored.or_else(|| control.level());
                 // The connection can end without a report of macOS.
-                if level.is_none()
-                    && has_to_search
-                    && control.search_again(connect, search_interval)
-                {
+                if level.is_none() && has_to_search && control.search_again(connect, times.search) {
                     level = control.level();
                 }
                 Reading {
                     key: key.clone(),
                     method: control.dimmer.method(),
                     level,
-                    accepts_changes: !rejected.contains(key),
+                    last_change: if ignored.is_some() {
+                        LastChange::Ignored
+                    } else if rejected.contains(key) {
+                        LastChange::Rejected
+                    } else {
+                        LastChange::Accepted
+                    },
                     changes: received_changes,
                 }
             });
@@ -284,6 +380,10 @@ mod tests {
         answers: bool,
         accepts_changes: bool,
         log: Log,
+        /// Whether the display accepts a change without an effect.
+        ignores_changes: bool,
+        /// The number of readings.
+        readings: Arc<AtomicUsize>,
         /// The number of images that the thread restored.
         restorations: Arc<AtomicUsize>,
         /// The number of values in the log when the thread read the color profiles.
@@ -298,6 +398,8 @@ mod tests {
                 answers: true,
                 accepts_changes: true,
                 log: Log::default(),
+                ignores_changes: false,
+                readings: Arc::default(),
                 restorations: Arc::default(),
                 resets: Arc::default(),
             }
@@ -310,6 +412,7 @@ mod tests {
         }
 
         fn level(&mut self) -> Result<f32, Error> {
+            self.readings.fetch_add(1, Ordering::Relaxed);
             self.answers.then_some(self.level).ok_or(Error::Brightness)
         }
 
@@ -317,7 +420,9 @@ mod tests {
             if !self.accepts_changes {
                 return Err(Error::Brightness);
             }
-            self.level = level;
+            if !self.ignores_changes {
+                self.level = level;
+            }
             self.log.lock().unwrap().push(level);
             Ok(())
         }
@@ -358,7 +463,7 @@ mod tests {
             },
             &receiver,
             &sender,
-            SEARCH_INTERVAL,
+            Times::default(),
         );
         let changes = log.lock().unwrap().clone();
         (changes, readings.try_recv().unwrap().remove(0))
@@ -374,7 +479,7 @@ mod tests {
         assert_eq!(changes, [0.3]);
         assert_eq!(reading.level, Some(0.3));
         assert_eq!(reading.changes, 3);
-        assert!(reading.accepts_changes);
+        assert_eq!(reading.last_change, LastChange::Accepted);
     }
 
     #[test]
@@ -404,7 +509,7 @@ mod tests {
             resets: resets.clone(),
             ..FakeDimmer::default()
         };
-        run(&connect, &receiver, &sender, SEARCH_INTERVAL);
+        run(&connect, &receiver, &sender, Times::default());
         (resets.lock().unwrap().clone(), log.lock().unwrap().clone())
     }
 
@@ -493,7 +598,11 @@ mod tests {
         let (sender, mut readings) = unbounded();
         let (commands, receiver) = channel();
         let worker = Worker::from(commands);
-        let thread = thread::spawn(move || run(&connect, &receiver, &sender, interval));
+        let times = Times {
+            search: interval,
+            ..Times::default()
+        };
+        let thread = thread::spawn(move || run(&connect, &receiver, &sender, times));
         worker.connect(vec![display]);
         next_reading(&mut readings);
         worker.read();
@@ -542,7 +651,11 @@ mod tests {
             answers: searches.fetch_add(1, Ordering::Relaxed) > 0,
             ..FakeDimmer::default()
         };
-        run(&connect, &receiver, &sender, Duration::ZERO);
+        let times = Times {
+            search: Duration::ZERO,
+            ..Times::default()
+        };
+        run(&connect, &receiver, &sender, times);
         assert_eq!(readings.try_recv().unwrap()[0].level, Some(0.8));
     }
 
@@ -562,12 +675,97 @@ mod tests {
         }
     }
 
+    /// Connects a display, and changes its brightness three times. Returns the answer
+    /// after the slider stopped, and the number of readings after the first one.
+    fn check(dimmer: impl Fn() -> FakeDimmer + Send + 'static) -> (Option<Reading>, usize) {
+        const CHECK_DELAY: Duration = Duration::from_millis(40);
+        let count = Arc::<AtomicUsize>::default();
+        let counter = count.clone();
+        let (sender, mut readings) = unbounded();
+        let (commands, receiver) = channel();
+        let worker = Worker::from(commands);
+        let connect = move |_: &Display| FakeDimmer {
+            readings: counter.clone(),
+            ..dimmer()
+        };
+        let times = Times {
+            check: CHECK_DELAY,
+            ..Times::default()
+        };
+        let thread = thread::spawn(move || run(&connect, &receiver, &sender, times));
+        worker.connect(vec![fixtures::displays().remove(0)]);
+        next_reading(&mut readings);
+        let before = count.load(Ordering::Relaxed);
+        for level in [0.7, 0.4, 0.2] {
+            worker.change(fixtures::key(fixtures::LEFT), level);
+            thread::sleep(CHECK_DELAY / 8);
+        }
+        // The thread must not read the value more than once.
+        thread::sleep(CHECK_DELAY * 4);
+        drop(worker);
+        thread.join().unwrap();
+        let reading = readings
+            .try_recv()
+            .ok()
+            .map(|mut readings| readings.remove(0));
+        assert!(readings.try_recv().is_err(), "the thread answers once");
+        (reading, count.load(Ordering::Relaxed) - before)
+    }
+
+    #[test]
+    fn a_change_without_an_effect_is_visible() {
+        let dimmer = |method, ignores_changes, answers| {
+            move || FakeDimmer {
+                method,
+                ignores_changes,
+                answers,
+                ..FakeDimmer::default()
+            }
+        };
+        let (reading, count) = check(dimmer(BrightnessMethod::Command, true, true));
+        let reading = reading.unwrap();
+        assert_eq!(reading.last_change, LastChange::Ignored);
+        assert_eq!((reading.level, reading.changes), (Some(0.8), 3));
+        assert_eq!(count, 1);
+        // The slider already shows the correct value.
+        assert_eq!(
+            check(dimmer(BrightnessMethod::Command, false, true)),
+            (None, 1)
+        );
+        // Nobody knows the value of a display that does not answer.
+        assert_eq!(
+            check(dimmer(BrightnessMethod::Command, true, false)),
+            (None, 1)
+        );
+        // macOS adapts its value itself, and the app knows the light of an image.
+        for method in [BrightnessMethod::System, BrightnessMethod::Image] {
+            assert_eq!(check(dimmer(method, true, true)), (None, 0), "{method:?}");
+        }
+    }
+
+    #[test]
+    fn a_rounded_value_is_no_difference() {
+        for (requested, actual, is_same) in [
+            (0.5, 0.5, true),
+            // The display has 10 steps.
+            (0.55, 0.6, true),
+            (0.5, 0.4375, false),
+            (0., 1., false),
+        ] {
+            assert_eq!(
+                is_same_level(requested, actual),
+                is_same,
+                "{requested} {actual}"
+            );
+        }
+    }
+
     #[test]
     fn a_rejected_change_reports_the_real_value() {
         let (_, reading) = run_commands(BrightnessMethod::Command, false, |worker, key| {
             worker.change(key.clone(), 0.1);
         });
         assert_eq!(reading.level, Some(0.8));
-        assert!(!reading.accepts_changes);
+        assert_eq!(reading.last_change, LastChange::Rejected);
     }
 }

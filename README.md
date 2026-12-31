@@ -152,7 +152,7 @@ A closed panel needs no timer. Narabe then waits until macOS reports a change of
 ### Brightness
 
 - **Dimming by software:** If an external display does not answer the commands over its cable (DDC/CI), Narabe darkens the image instead.
-- **No confirmation:** A display does not confirm a command over DDC/CI. The slider can therefore move although the brightness stays the same.
+- **No confirmation:** A display does not confirm a command over DDC/CI. Narabe reads the brightness one second after a change, and shows a note if the display ignored the change. If the display does not answer, Narabe shows no note.
 - **Reading time:** Narabe needs about half a second to recognize that a display does not answer. It tries again after a sleep and when you open the panel, but at most every 5 seconds.
 - **After a reconnection:** Narabe applies only the dimming by software again. With the other methods, the display itself keeps its value. A desk also sets the brightness.
 - **After the end of Narabe:** Narabe does not save the dimming by software. Only a desk contains it.

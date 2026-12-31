@@ -19,6 +19,7 @@ use narabe_macos::{BrightnessMethod, ItemPosition};
 use crate::{
     actions::{CloseWindow, Quit, ShowSettings},
     assets::Icon,
+    brightness::LastChange,
     desktop::{BRIGHTNESS_STEP, Desktop},
     menu_bar,
     popover::{self, fit_to_content},
@@ -216,15 +217,20 @@ impl Panel {
         let level = reading.and_then(|reading| reading.level);
         let explanation = match reading {
             None => Some("Reading the brightness…"),
-            Some(reading) => match (reading.level, reading.accepts_changes, reading.method) {
+            Some(reading) => match (reading.level, reading.last_change, reading.method) {
                 (None, ..) => {
                     Some("The display does not report its brightness. Use the buttons on it.")
                 }
-                (Some(_), false, _) => {
+                (Some(_), LastChange::Rejected, _) => {
                     Some("The display rejected the change. Use the buttons on it.")
                 }
-                (Some(_), true, BrightnessMethod::Image) => Some("Dimmed by software"),
-                (Some(_), true, _) => None,
+                (Some(_), LastChange::Ignored, _) => {
+                    Some("The display ignored the change. Use the buttons on it.")
+                }
+                (Some(_), LastChange::Accepted, BrightnessMethod::Image) => {
+                    Some("Dimmed by software")
+                }
+                (Some(_), LastChange::Accepted, _) => None,
             },
         };
         let (desktop, key) = (self.desktop.clone(), display.key.clone());
@@ -251,7 +257,11 @@ impl Panel {
                             .children(percent),
                     ),
             )
-            .children(explanation.map(|text| note(text, theme).pl_6()))
+            .children(explanation.map(|text| {
+                note(text, theme)
+                    .debug_selector(|| "brightness note".to_owned())
+                    .pl_6()
+            }))
     }
 
     /// Creates the commands that need more than one display.

@@ -16,7 +16,7 @@ use narabe_core::{
 use narabe_macos::{BrightnessMethod, Error, Lifetime, pointer_display};
 
 use crate::{
-    brightness::{Reading, Worker},
+    brightness::{LastChange, Reading, Worker},
     settings::{self, Command, Settings},
     system::System,
 };
@@ -540,6 +540,7 @@ impl Desktop {
             .insert(key.clone(), BrightnessRequest { level, number });
         if let Some(reading) = self.brightness.get_mut(key) {
             reading.level = Some(level);
+            reading.last_change = LastChange::Accepted;
             cx.notify();
         }
     }
@@ -719,8 +720,12 @@ impl Desktop {
         for mut reading in readings {
             let request = self.brightness_requests.get(&reading.key);
             match request.filter(|request| request.number > reading.changes) {
-                // The slider must not return to the value before the request.
-                Some(request) => reading.level = reading.level.map(|_| request.level),
+                // The slider must not return to the value before the request. The
+                // answer belongs to an earlier request.
+                Some(request) => {
+                    reading.level = reading.level.map(|_| request.level);
+                    reading.last_change = LastChange::Accepted;
+                }
                 None => {
                     self.brightness_requests.remove(&reading.key);
                 }

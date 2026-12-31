@@ -220,6 +220,9 @@ Narabe selects the first method that works for the display:
 | Narabe sends a command over the cable (DDC/CI) | External displays that answer such commands | None |
 | Narabe darkens the image | All other displays | **Dimmed by software** |
 
+One second after you change the brightness over the cable, Narabe reads the value of the display once.
+If the display has another brightness, the slider returns to it, and [a note](#notes-in-the-panel) appears.
+
 For a display that does not answer, Narabe needs about half a second to select the method.
 Until then, you see **Reading the brightness…**.
 
@@ -404,7 +407,7 @@ To change the displays without a question, use a desk.
 | --- | --- |
 | A display shows no image after a change | Wait 15 seconds, or press <kbd>Esc</kbd>. The earlier arrangement returns. If it does not return, [quit Narabe](#keep-or-revert-a-change). |
 | **Dimmed by software** appears for an external display | The display does not answer commands. If its own menu has a setting for DDC/CI, turn it on, wait 5 seconds, and open the panel again. |
-| The slider moves, but the brightness stays the same | The display ignores the command. Use the buttons on it. |
+| The slider returns to its earlier position, or the brightness stays the same | The display ignores the command. Use the buttons on it. |
 | **Brighter** or **Darker** jumps to an unexpected value | The brightness changed without Narabe. Open the panel, so that Narabe reads the current value. |
 | **Match text sizes** is not available | Point to the button to see [the reason](#match-the-text-sizes) |
 | The texts still have a small difference | macOS offers no closer size for this display |
@@ -424,6 +427,7 @@ To change the displays without a question, use a desk.
 | **Reading the brightness…** | Wait until the display answers |
 | **The display does not report its brightness. Use the buttons on it.** | The display does not answer any more. Open the panel again, or use the buttons on the display. |
 | **The display rejected the change. Use the buttons on it.** | The display did not accept the brightness. Try again, or use the buttons on the display. |
+| **The display ignored the change. Use the buttons on it.** | The display has another brightness than the slider one second after the change. If the menu of the display has an automatic brightness, turn it off. |
 | **Another desk has this name. Enter another one.** | Each desk needs its own name |
 | **First, keep or revert the new arrangement** | Narabe [asks about a change](#keep-or-revert-a-change). Click **Keep** or **Revert** in the question. |
 

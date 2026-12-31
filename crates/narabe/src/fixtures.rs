@@ -16,7 +16,7 @@ use narabe_core::{
 use narabe_macos::{BrightnessMethod, Error, Lifetime};
 
 use crate::{
-    brightness::{Command, Reading, Worker},
+    brightness::{Command, LastChange, Reading, Worker},
     desktop::Desktop,
     settings::{self, Settings},
     system::System,
@@ -273,7 +273,7 @@ pub fn readings() -> Vec<Reading> {
         key: key(name),
         method,
         level: Some(level),
-        accepts_changes: true,
+        last_change: LastChange::Accepted,
         // The reading is newer than each request.
         changes: u64::MAX,
     };
