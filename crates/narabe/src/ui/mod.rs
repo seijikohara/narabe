@@ -5,7 +5,6 @@ pub mod confirmation;
 pub mod identify;
 pub mod panel;
 pub mod preferences;
-pub mod slider;
 pub mod toast;
 
 #[cfg(test)]

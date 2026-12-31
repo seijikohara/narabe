@@ -10,10 +10,14 @@ mod text_size;
 use std::collections::BTreeMap;
 
 use gpui_kit::{
-    App, Context, Div, Entity, FocusHandle, Pixels, Render, Size, Subscription, Window,
+    App, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render, Size, Subscription,
+    Window,
     component::{
-        ActiveTheme as _, Disableable as _, button::ButtonVariants as _, input::InputState,
+        ActiveTheme as _, Disableable as _,
+        button::ButtonVariants as _,
+        input::InputState,
         separator::Separator,
+        slider::{Slider, SliderEvent, SliderState},
     },
     div,
     prelude::*,
@@ -34,7 +38,6 @@ use crate::{
     ui::{
         components::{button, explained, icon, icon_button, note, section_title, window_root},
         identify,
-        slider::Slider,
     },
 };
 use arrangement::{Draft, Drag};
@@ -50,6 +53,8 @@ const PADDING: Pixels = px(16.);
 const RESERVED_HEIGHT: Pixels = px(52.);
 /// The width of a number in percent, so that the slider keeps its size.
 const PERCENT_WIDTH: Pixels = px(38.);
+/// The largest value of the slider. VoiceOver reads the value in percent.
+const FULL_BRIGHTNESS: f32 = 100.;
 
 /// The view of the panel.
 pub struct Panel {
@@ -68,11 +73,13 @@ pub struct Panel {
     /// The size of the desktop below the pointer.
     preview: Option<narabe_core::DesktopSize>,
     menu: Option<Menu>,
+    /// The brightness of the selected display.
+    slider: Entity<SliderState>,
     /// The name of a desk that the user saves now.
     new_desk: Option<Entity<InputState>>,
     /// The size of a display that the user enters now.
     size_form: Option<SizeForm>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 /// Opens or closes the panel.
@@ -96,6 +103,7 @@ impl Panel {
         focus.focus(window, cx);
         let desktop = Desktop::shared(cx);
         desktop.read(cx).read_brightness();
+        let slider = cx.new(|_| SliderState::new().max(FULL_BRIGHTNESS).step(0.));
         menu_bar::set_highlighted(true, cx);
         Self {
             focus,
@@ -109,6 +117,11 @@ impl Panel {
             new_desk: None,
             size_form: None,
             _subscriptions: [
+                cx.subscribe(&slider, |this, _, event, cx| {
+                    if let SliderEvent::Change(value) = event {
+                        this.change_brightness(value.end() / FULL_BRIGHTNESS, cx);
+                    }
+                }),
                 follow_appearance(window, cx),
                 cx.observe(&desktop, |this, _, cx| {
                     this.drop_old_draft(cx);
@@ -118,6 +131,7 @@ impl Panel {
                 cx.observe_global::<Settings>(|_, cx| cx.notify()),
                 cx.on_release(|_, cx| menu_bar::set_highlighted(false, cx)),
             ],
+            slider,
             desktop,
         }
     }
@@ -163,7 +177,12 @@ impl Panel {
         }
     }
 
-    fn display_settings(&self, display: &Display, cx: &mut Context<Self>) -> Div {
+    fn display_settings(
+        &self,
+        display: &Display,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let desktop = self.desktop.read(cx);
         let key = display.key.clone();
         let label = desktop.label(&key).unwrap_or(&display.name).to_owned();
@@ -209,13 +228,35 @@ impl Panel {
             )
             .children(source.map(|source| note(source, cx)))
             .when(!is_mirror, |this| this.child(self.text_size(display, cx)))
-            .child(self.brightness(display, cx))
+            .child(self.brightness(display, window, cx))
             .when(has_other_displays, |this| {
                 this.child(self.actions(display, cx))
             })
     }
 
-    fn brightness(&self, display: &Display, cx: &Context<Self>) -> Div {
+    fn change_brightness(&self, level: f32, cx: &mut Context<Self>) {
+        if let Some(key) = self.selected(cx).map(|display| display.key.clone()) {
+            self.desktop
+                .update(cx, |desktop, cx| desktop.set_brightness(&key, level, cx));
+        }
+    }
+
+    /// Changes the brightness by the same step as the keys of the keyboard.
+    ///
+    /// The step of the library also limits the positions of the pointer.
+    fn on_slider_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let step = match event.keystroke.key.as_str() {
+            "left" | "down" => -BRIGHTNESS_STEP,
+            "right" | "up" => BRIGHTNESS_STEP,
+            _ => return,
+        };
+        cx.stop_propagation();
+        self.slider.update(cx, |slider, cx| {
+            slider.step_thumb(false, step * FULL_BRIGHTNESS, window, cx);
+        });
+    }
+
+    fn brightness(&self, display: &Display, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let reading = self.desktop.read(cx).brightness(&display.key);
         let level = reading.and_then(|reading| reading.level);
         let explanation = match reading {
@@ -236,10 +277,24 @@ impl Panel {
                 (Some(_), LastChange::Accepted, _) => None,
             },
         };
-        let (desktop, key) = (self.desktop.clone(), display.key.clone());
-        let slider = Slider::new("Brightness", level, BRIGHTNESS_STEP, move |level, _, cx| {
-            desktop.update(cx, |desktop, cx| desktop.set_brightness(&key, level, cx));
-        });
+        // The keyboard, a shortcut, or another app can also change the brightness.
+        let value = level.unwrap_or_default() * FULL_BRIGHTNESS;
+        if self.slider.read(cx).value().end() != value {
+            self.slider
+                .update(cx, |slider, cx| slider.set_value(value, window, cx));
+        }
+        let slider = div()
+            .flex_1()
+            // Half of the thumb is outside the slider at each end.
+            .px_1()
+            .when(level.is_some(), |this| {
+                this.capture_key_down(cx.listener(Self::on_slider_key))
+            })
+            .child(
+                Slider::new(&self.slider)
+                    .disabled(level.is_none())
+                    .accessibility_label("Brightness"),
+            );
         let percent = level.map(|level| format!("{:.0}%", level * 100.));
         div()
             .flex()
@@ -391,7 +446,7 @@ impl Render for Panel {
             ),
             Some(display) => content
                 .child(self.arrangement(&display.key, window, cx))
-                .child(self.display_settings(&display, cx).pt_3().pb_4())
+                .child(self.display_settings(&display, window, cx).pt_3().pb_4())
                 .child(Separator::horizontal())
                 .child(self.desks(cx)),
         };

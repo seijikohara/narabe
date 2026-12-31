@@ -605,10 +605,56 @@ fn the_slider_changes_the_brightness(cx: &mut TestAppContext) {
     assert_eq!(fixture.brightness_changes(), [change(0.5)]);
 
     // The pointer can leave the slider.
-    drag(middle, point(px(379.), px(5.)), cx);
-    assert_eq!(fixture.brightness_changes(), [change(0.5), change(1.)]);
+    let outside = point(px(379.), px(5.));
+    press_and_move(middle, middle + point(px(20.), px(0.)), cx);
+    cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::default());
+    assert_eq!(fixture.brightness_changes().last(), Some(&change(1.)));
     cx.simulate_mouse_move(middle, None, Modifiers::default());
     assert_eq!(fixture.brightness_changes(), []);
+}
+
+#[gpui_kit::test]
+fn the_slider_follows_the_brightness_of_the_display(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    let value = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.find_by_label("Brightness").numeric_value()
+        })
+    };
+    let mut readings = fixtures::readings();
+    readings[0].level = Some(0.25);
+    fixture._readings.unbounded_send(readings.clone()).unwrap();
+    assert_eq!(value(cx), Some(25.));
+    // Another app changed the brightness.
+    readings[0].level = Some(0.75);
+    fixture._readings.unbounded_send(readings).unwrap();
+    assert_eq!(value(cx), Some(75.));
+    assert_eq!(fixture.brightness_changes(), []);
+
+    // The slider shows the brightness of the display that the user selects.
+    let level = fixture.desktop.read_with(cx, |desktop, _| {
+        desktop.brightness(&key(BUILT_IN)).unwrap().level.unwrap()
+    });
+    click("display 3", cx);
+    let shown = value(cx).unwrap();
+    assert!(
+        (shown - f64::from(level) * 100.).abs() < 0.01,
+        "{shown} {level}"
+    );
+    assert_eq!(fixture.brightness_changes(), []);
+}
+
+#[gpui_kit::test]
+fn the_pointer_selects_a_brightness_between_the_steps(cx: &mut TestAppContext) {
+    let (fixture, _, cx) = open_panel(cx);
+    let middle = at("Brightness", cx);
+    cx.simulate_click(middle + point(px(5.), px(0.)), Modifiers::default());
+    let changes = fixture.brightness_changes();
+    let level = changes[0].level;
+    assert!(level > 0.5 && level < 0.5625, "{level}");
 }
 
 #[gpui_kit::test]
