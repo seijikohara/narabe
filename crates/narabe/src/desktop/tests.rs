@@ -28,7 +28,15 @@ impl<'a> Fixture<'a> {
     }
 
     fn with_readings(settings: Settings, first: Vec<Reading>, cx: &'a mut TestAppContext) -> Self {
-        let mac = FakeMac::new(fixtures::displays());
+        Self::on_mac(FakeMac::new(fixtures::displays()), settings, first, cx)
+    }
+
+    fn on_mac(
+        mac: FakeMac,
+        settings: Settings,
+        first: Vec<Reading>,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         let notices: Rc<RefCell<Vec<Notice>>> = Rc::default();
         let log = notices.clone();
         let (desktop, readings) = cx.update(|cx| {
@@ -616,6 +624,95 @@ fn the_desk_of_the_start_needs_its_displays(cx: &mut TestAppContext) {
     fixture.update(Desktop::apply_desk_at_start);
     assert_eq!(fixture.requests(), []);
     assert_eq!(fixture.notices(), []);
+}
+
+/// Starts the app while the right display is the main display. macOS reports `first`,
+/// and one second later all displays. Returns also the current arrangement and the one
+/// of the desk.
+fn start_without_displays(
+    first: Result<Vec<Display>, Error>,
+    applies_desk_at_start: bool,
+    cx: &mut TestAppContext,
+) -> (Fixture<'_>, Layout, Layout) {
+    let mut settings = settings_with_desk();
+    settings.applies_desk_at_start = applies_desk_at_start;
+    let desk = settings.desks[0].layout.clone();
+    let mut current = desk.clone();
+    current.set_main(&key(RIGHT));
+    let mac = FakeMac::new(first.clone().unwrap_or_default());
+    mac.state.borrow_mut().reading_error = first.err();
+    let mut fixture = Fixture::on_mac(mac, settings, Vec::new(), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    fixture.mac.state.borrow_mut().reading_error = None;
+    fixture.mac.state.borrow_mut().displays = displays_with(&current);
+    fixture.advance(SECOND);
+    (fixture, current, desk)
+}
+
+#[gpui::test]
+fn a_failed_first_reading_does_not_apply_the_desk(cx: &mut TestAppContext) {
+    let failure = Err(Error::Displays(1_000));
+    let (mut fixture, current, desk) = start_without_displays(failure, false, cx);
+    assert_eq!(fixture.layout(), current);
+    fixture.update(Desktop::refresh);
+    assert_eq!(fixture.requests(), []);
+    assert_eq!(fixture.notices(), []);
+    assert_eq!(fixture.brightness_levels(), []);
+
+    // The next connection applies the desk.
+    fixture.report(Vec::new());
+    fixture.advance(GAP_TIME * 2);
+    fixture.report(displays_with(&current));
+    assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
+}
+
+#[gpui::test]
+fn a_failed_first_reading_delays_the_question_about_the_desk(cx: &mut TestAppContext) {
+    let failure = Err(Error::Displays(1_000));
+    let (mut fixture, _, desk) = start_without_displays(failure, true, cx);
+    assert!(fixture.has_trial());
+    assert_eq!(fixture.requests(), [(desk, Lifetime::UntilQuit)]);
+    let restored = Notice::Restored("Studio".to_owned());
+    assert_eq!(fixture.notices(), [Notice::TrialStarted, restored]);
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.3)]);
+}
+
+#[gpui::test]
+fn the_first_display_of_a_mac_without_displays_is_a_connection(cx: &mut TestAppContext) {
+    let (mut fixture, _, desk) = start_without_displays(Ok(Vec::new()), false, cx);
+    fixture.update(Desktop::refresh);
+    assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
+}
+
+#[gpui::test]
+fn a_choice_during_the_question_replaces_the_brightness_of_the_desk(cx: &mut TestAppContext) {
+    let (mut fixture, _, _) = start_with_desk(|_| (), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.6, cx));
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.6)]);
+}
+
+#[gpui::test]
+fn the_saved_dimming_does_not_replace_the_brightness_of_the_desk(cx: &mut TestAppContext) {
+    let mut settings = settings_with_desk();
+    settings.dimming = settings_with_dimming().dimming;
+    settings.applies_desk_at_start = true;
+    let mut fixture = Fixture::with_readings(settings, Vec::new(), cx);
+    fixture.mac.state.borrow_mut().displays[2]
+        .placement
+        .origin
+        .y += 1;
+    fixture.update(|desktop, cx| desktop.read_displays(cx));
+    fixture.update(Desktop::apply_desk_at_start);
+    assert!(fixture.has_trial());
+    // The first reading arrives during the question.
+    fixture.read(BrightnessMethod::Image, 1.);
+    fixture.update(Desktop::keep);
+    let levels = [(key(RIGHT), 0.25), (key(RIGHT), 0.3)];
+    assert_eq!(fixture.brightness_levels(), levels);
 }
 
 /// Presses the shortcuts for the brightness of the left display.

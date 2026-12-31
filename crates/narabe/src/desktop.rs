@@ -105,6 +105,9 @@ pub struct Desktop {
     reconnections: Reconnections,
     /// Whether other displays connected and the app has not arranged them yet.
     has_new_displays: bool,
+    /// Whether macOS has not reported the displays since the start of the app. An
+    /// empty list is a report.
+    waits_for_first_reading: bool,
     _quit: Subscription,
 }
 
@@ -125,7 +128,9 @@ impl Desktop {
             }
         })
         .detach();
-        let displays = named_displays(&*system, cx).unwrap_or_else(|error| {
+        let first_reading = named_displays(&*system, cx);
+        let waits_for_first_reading = first_reading.is_err();
+        let displays = first_reading.unwrap_or_else(|error| {
             log::warn!("{error}");
             refresh_later(cx);
             Vec::new()
@@ -149,6 +154,7 @@ impl Desktop {
             countdown: None,
             reconnections: Reconnections::default(),
             has_new_displays: false,
+            waits_for_first_reading,
             _quit: cx.on_app_quit(|this, cx| {
                 this.save_dimming(cx);
                 async {}
@@ -574,8 +580,15 @@ impl Desktop {
         result
     }
 
-    /// Changes the brightness of a display.
+    /// Changes the brightness of a display. The value also replaces the brightness
+    /// that waits for the end of the trial.
     pub fn set_brightness(&mut self, key: &DisplayKey, level: f32, cx: &mut Context<Self>) {
+        self.trial_brightness
+            .retain(|brightness| brightness.key != *key);
+        self.request_brightness(key, level, cx);
+    }
+
+    fn request_brightness(&mut self, key: &DisplayKey, level: f32, cx: &mut Context<Self>) {
         let level = level.clamp(0., 1.);
         // A display that connected now has no reading yet. The thread waits for
         // the display and then changes the brightness.
@@ -606,7 +619,9 @@ impl Desktop {
             if self.dimmed_before.insert(key.clone())
                 && let Some(level) = saved
             {
-                self.set_brightness(&key, level.into(), cx);
+                // The user did not select the value now. The brightness of a desk
+                // that waits for the end of the trial stays.
+                self.request_brightness(&key, level.into(), cx);
             }
         }
     }
@@ -750,6 +765,9 @@ impl Desktop {
 
     /// Reads the displays again after macOS reported a change. If other displays
     /// are connected now, the function arranges them.
+    ///
+    /// If macOS did not report the displays at the start of the app, the first report
+    /// continues the start. It is no connection of other displays.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if !self.read_displays(cx) {
             refresh_later(cx);
@@ -763,7 +781,13 @@ impl Desktop {
         }
         self.worker.restore();
         let has_other_displays = !self.connected.keys().eq(before.keys());
+        let is_first_reading = mem::take(&mut self.waits_for_first_reading);
         match &mut self.trial {
+            // The displays were connected before the start of the app.
+            None if is_first_reading => {
+                self.has_new_displays = false;
+                self.apply_desk_at_start(cx);
+            }
             None => self.arrange_new_displays(cx),
             Some(trial) => {
                 if trial.on_report(has_other_displays) {
