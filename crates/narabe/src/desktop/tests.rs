@@ -843,7 +843,7 @@ fn the_app_darkens_an_image_again_after_a_start(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
-    use brightness::Command::{Change, Read, Restore};
+    use brightness::Command::{Change, Check, Read, Restore};
     let mut fixture = start_with_dimming(cx);
     let saved = [(key(RIGHT), 0.25)];
     let dimming = Change(DisplayBrightness {
@@ -859,6 +859,9 @@ fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
         fixture.advance(SAVE_DELAY);
         assert_eq!(fixture.saved_dimming(), saved);
         assert_eq!(fixture.mac.commands(), [], "the attempts have a pause");
+        // An attempt can cause the report about the profiles.
+        fixture.update(|desktop, _| desktop.check_images());
+        assert_eq!(fixture.mac.commands(), [Check]);
 
         // The method can be another one now, so the attempt needs a reading.
         fixture.update(|desktop, _| desktop.restore_images());

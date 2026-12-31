@@ -116,7 +116,7 @@ fn follow_changes(desktop: &Entity<Desktop>, cx: &mut App) {
             let result = desktop.update(cx, |desktop, cx| match event {
                 DisplayEvent::Change => desktop.refresh(cx),
                 DisplayEvent::WakeUp => desktop.wake_up(),
-                DisplayEvent::ColorProfile => desktop.restore_images(),
+                DisplayEvent::ColorProfile => desktop.check_images(),
             });
             if result.is_err() {
                 return;

@@ -283,13 +283,20 @@ impl Desktop {
         self.worker.read();
     }
 
-    /// Darkens the images again after a display gets another color profile. If macOS
+    /// Darkens the images again after macOS reported a change of the displays. If macOS
     /// rejected the saved dimming of an image, its next reading starts another attempt.
     pub fn restore_images(&self) {
         self.worker.restore();
         if self.brightness.values().any(lacks_dimming) {
             self.worker.read();
         }
+    }
+
+    /// Darkens the images again if a display has another color profile. The function
+    /// starts no other attempt for a rejected dimming. Each attempt can cause the next
+    /// report about the profiles.
+    pub fn check_images(&self) {
+        self.worker.check();
     }
 
     /// Darkens the images again after the Mac wakes up, and checks the connections

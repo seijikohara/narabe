@@ -68,6 +68,10 @@ pub enum Command {
     /// the change of an image when the Mac wakes up, when a display connects, and
     /// when a display gets another color profile.
     Restore,
+    /// Does the same as [`Self::Restore`], but only if macOS replaced the table of a
+    /// dark image. [`Self::Restore`] itself can cause a report about the profiles,
+    /// and the images would flash again after each one.
+    Check,
     Change(DisplayBrightness),
 }
 
@@ -113,6 +117,10 @@ impl Worker {
 
     pub fn restore(&self) {
         self.send(Command::Restore);
+    }
+
+    pub fn check(&self) {
+        self.send(Command::Check);
     }
 
     pub fn change(&self, key: DisplayKey, level: f32) {
@@ -262,6 +270,7 @@ fn run<D: Dimmer>(
         let mut has_to_search = false;
         let mut can_reconnect = false;
         let mut has_to_restore = false;
+        let mut has_to_check = false;
         let mut changes = BTreeMap::new();
         for command in command.into_iter().chain(commands.try_iter()) {
             match command {
@@ -276,6 +285,7 @@ fn run<D: Dimmer>(
                     can_reconnect = true;
                 }
                 Command::Restore => has_to_restore = true,
+                Command::Check => has_to_check = true,
                 Command::Change(DisplayBrightness { key, level }) => {
                     changes.insert(key, level);
                     received_changes += 1;
@@ -301,13 +311,14 @@ fn run<D: Dimmer>(
                 control.search_again(connect, times.search);
             }
         }
+        // One call checks or restores the images of all displays.
+        let image = controls
+            .values()
+            .find(|control| control.dimmer.method() == BrightnessMethod::Image);
+        has_to_restore |= has_to_check && image.is_some_and(|image| image.dimmer.needs_reset());
         if has_to_restore {
-            let mut images = controls
-                .values()
-                .filter(|control| control.dimmer.method() == BrightnessMethod::Image);
-            // One call affects the images of all displays.
-            if let Some(control) = images.next() {
-                control.dimmer.reset_images();
+            if let Some(image) = image {
+                image.dimmer.reset_images();
             }
             for (key, control) in &mut controls {
                 if !changes.contains_key(key) {
@@ -407,6 +418,8 @@ mod tests {
         restorations: Arc<AtomicUsize>,
         /// The number of values in the log when the thread read the color profiles.
         resets: Arc<Mutex<Vec<usize>>>,
+        /// Whether a dark image has another table than the one of the app.
+        needs_reset: bool,
         /// Sends a change of the user during the second reading, which is the
         /// check of the first change.
         user: Arc<Mutex<Option<(Worker, DisplayBrightness)>>>,
@@ -425,6 +438,7 @@ mod tests {
                 readings: Arc::default(),
                 restorations: Arc::default(),
                 resets: Arc::default(),
+                needs_reset: false,
                 user: Arc::default(),
             }
         }
@@ -458,6 +472,10 @@ mod tests {
 
         fn restore_image(&self) {
             self.restorations.fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn needs_reset(&self) -> bool {
+            self.needs_reset
         }
 
         fn reset_images(&self) {
@@ -524,18 +542,23 @@ mod tests {
 
     /// Returns when the thread read the color profiles of all displays again, as the
     /// number of earlier changes, and the changes.
-    fn restore_displays(method: BrightnessMethod) -> (Vec<usize>, Vec<f32>) {
+    fn restore_displays(
+        method: BrightnessMethod,
+        needs_reset: bool,
+        send: fn(&Worker),
+    ) -> (Vec<usize>, Vec<f32>) {
         let (log, resets) = (Log::default(), Arc::<Mutex<Vec<usize>>>::default());
         let (sender, _readings) = unbounded();
         let (commands, receiver) = channel();
         let worker = Worker::from(commands);
         worker.connect(fixtures::displays());
-        worker.restore();
+        send(&worker);
         drop(worker);
         let connect = |_: &Display| FakeDimmer {
             method,
             log: log.clone(),
             resets: resets.clone(),
+            needs_reset,
             ..FakeDimmer::default()
         };
         run(&connect, &receiver, &sender, Times::default());
@@ -545,8 +568,18 @@ mod tests {
     #[test]
     fn all_images_get_their_color_profiles_before_the_first_change() {
         use BrightnessMethod::{Command, Image};
-        assert_eq!(restore_displays(Image), (vec![0], vec![0.8; 3]));
-        assert_eq!(restore_displays(Command), (vec![], vec![]));
+        let all = (vec![0], vec![0.8; 3]);
+        let nothing = (vec![], vec![]);
+        for needs_reset in [false, true] {
+            let restore = |method| restore_displays(method, needs_reset, Worker::restore);
+            assert_eq!(restore(Image), all);
+            assert_eq!(restore(Command), nothing);
+        }
+        // The report about a profile can be the result of the last reset.
+        let check = |method, needs_reset| restore_displays(method, needs_reset, Worker::check);
+        assert_eq!(check(Image, true), all);
+        assert_eq!(check(Image, false), nothing);
+        assert_eq!(check(Command, true), nothing);
     }
 
     #[test]
