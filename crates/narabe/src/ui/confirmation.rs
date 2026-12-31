@@ -3,25 +3,29 @@
 //! The question appears on every display. The user can therefore answer it, even
 //! if one display shows no image.
 
-use gpui::{
-    App, Bounds, Context, DisplayId, FocusHandle, FontWeight, Global, Hsla, PathBuilder, Pixels,
-    Render, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, canvas, div, point, prelude::*, px, size,
+use gpui_kit::{
+    App, Bounds, Context, DisplayId, FocusHandle, FontWeight, Global, Pixels, Render, Size,
+    Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions,
+    base::Root,
+    component::{button::ButtonVariants as _, progress::ProgressCircle},
+    div, point,
+    prelude::*,
+    px, size, transparent_black,
 };
 use narabe_core::{Phase, TRIAL_TIME, Trial};
 
 use crate::{
     actions::CloseWindow,
     desktop::Desktop,
-    theme::{ActiveTheme as _, follow_appearance, tabular_digits},
-    ui::components::{Button, SECTION_SIZE, note, section_title, window_root},
+    theme::{TITLE, follow_appearance, glass, tabular_digits},
+    ui::components::{button, note, section_title, window_root},
     windows,
 };
 
 pub const SIZE: Size<Pixels> = size(px(380.), px(128.));
-/// The diameter of the arc that shows the remaining time.
-const ARC_SIZE: Pixels = px(44.);
-const ARC_WIDTH: Pixels = px(3.);
+/// The diameter of the circle that shows the remaining time.
+const CIRCLE_SIZE: Pixels = px(44.);
 
 /// Explains why a command is not available during a trial.
 pub const ANSWER_FIRST: &str = "First, keep or revert the new arrangement";
@@ -43,7 +47,7 @@ struct Question<W> {
 
 /// The questions on the displays.
 #[derive(Default)]
-struct Open(Vec<Question<WindowHandle<Confirmation>>>);
+struct Open(Vec<Question<WindowHandle<Root>>>);
 
 impl Global for Open {}
 
@@ -112,6 +116,8 @@ fn compare<W>(
     (questions, outdated.collect(), new)
 }
 
+/// Opens a window for a question. The dialogs of the library appear only inside
+/// an existing window, and the question must appear on every display.
 fn open_window(place: Place, cx: &mut App) {
     let available = place.bounds.size;
     let origin = point(
@@ -129,7 +135,9 @@ fn open_window(place: Place, cx: &mut App) {
         ..WindowOptions::default()
     };
     let window = cx.open_window(options, |window, cx| {
-        cx.new(|cx| Confirmation::new(window, cx))
+        let view = cx.new(|cx| Confirmation::new(window, cx));
+        // The question has its own translucent background.
+        cx.new(|cx| Root::new(view, window, cx).bg(transparent_black()))
     });
     cx.spawn(async move |cx| {
         let result = window.await;
@@ -143,7 +151,7 @@ fn open_window(place: Place, cx: &mut App) {
 
 /// Continues after the framework created the window of a question. `None` is a
 /// failure.
-fn on_window(place: Place, window: Option<WindowHandle<Confirmation>>, cx: &mut App) {
+fn on_window(place: Place, window: Option<WindowHandle<Root>>, cx: &mut App) {
     let questions = &mut cx.default_global::<Open>().0;
     let index = questions
         .iter()
@@ -177,7 +185,6 @@ impl Confirmation {
 
 impl Render for Confirmation {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let now = cx.background_executor().now();
         let desktop = Desktop::shared(cx);
         let trial = desktop.read(cx).trial();
@@ -194,42 +201,31 @@ impl Render for Confirmation {
             }
         };
         let part = seconds as f32 / TRIAL_TIME.as_secs_f32();
-        let arc = div()
-            .relative()
+        let time = ProgressCircle::new("time")
+            .value(part * 100.)
+            .accessibility_label("Remaining time")
+            .size(CIRCLE_SIZE)
             .flex_none()
-            .size(ARC_SIZE)
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_size(SECTION_SIZE)
+            .text_size(TITLE)
             .font_weight(FontWeight::SEMIBOLD)
             .font_features(tabular_digits())
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded_full()
-                    .border(ARC_WIDTH)
-                    .border_color(theme.control),
-            )
-            .child(paint_arc(part, theme.accent))
             .child(seconds.to_string());
-        window_root(&theme)
+        window_root(cx)
             .on_action(|_: &CloseWindow, _, cx| {
                 Desktop::shared(cx).update(cx, Desktop::revert);
             })
-            .bg(theme.glass)
+            .bg(glass(cx))
             .flex()
             .flex_col()
             .justify_between()
             .p_4()
             .child(
-                div().flex().items_center().gap_4().child(arc).child(
+                div().flex().items_center().gap_4().child(time).child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .child(section_title("Keep this arrangement?"))
-                        .child(note(explanation, &theme)),
+                        .child(note(explanation, cx)),
                 ),
             )
             .child(
@@ -238,15 +234,16 @@ impl Render for Confirmation {
                     .justify_end()
                     .gap_2()
                     .child(
-                        Button::new("revert", "Revert")
-                            .hint("Esc")
+                        button("revert", "Revert")
+                            .outline()
+                            .tooltip("Esc")
                             .on_click(|_, _, cx| {
                                 Desktop::shared(cx).update(cx, Desktop::revert);
                             }),
                     )
                     .child(
-                        Button::new("keep", "Keep")
-                            .hint("Return")
+                        button("keep", "Keep")
+                            .tooltip("Return")
                             .primary()
                             .track_focus(&self.focus)
                             .on_click(|_, _, cx| {
@@ -255,36 +252,6 @@ impl Render for Confirmation {
                     ),
             )
     }
-}
-
-/// Draws a part of a circle, clockwise from the top.
-fn paint_arc(part: f32, color: Hsla) -> impl IntoElement {
-    /// The number of lines in a full circle. The corners are not visible.
-    const LINES: u32 = 90;
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            let radius = (bounds.size.width - ARC_WIDTH) / 2.;
-            let count = (part * LINES as f32).round() as u32;
-            let mut path = PathBuilder::stroke(ARC_WIDTH);
-            for index in 0..=count {
-                let angle = index as f32 / LINES as f32 * std::f32::consts::TAU;
-                let position = bounds.center() + point(radius * angle.sin(), -radius * angle.cos());
-                if index == 0 {
-                    path.move_to(position);
-                } else {
-                    path.line_to(position);
-                }
-            }
-            match path.build() {
-                Ok(path) if count > 0 => window.paint_path(path, color),
-                Ok(_) => {}
-                Err(error) => log::error!("Cannot draw the remaining time: {error}"),
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
 }
 
 #[cfg(test)]

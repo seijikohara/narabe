@@ -1,18 +1,21 @@
 //! A short message at the lower edge of the display.
+//!
+//! The notifications of the library need an open window. The app usually has none
+//! when a shortcut or an address causes a message.
 
 use std::{fmt::Display, time::Duration};
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, Context, Global, Render, SharedString, Task, Window, WindowBackgroundAppearance,
     WindowBounds, WindowHandle, WindowKind, WindowOptions, div, point, prelude::*, px, size,
 };
 use narabe_macos::NativeWindow;
 
-use crate::{theme::ActiveTheme as _, ui::components::floating, windows};
+use crate::{theme::TITLE, ui::components::floating, windows};
 
-const SIZE: gpui::Size<gpui::Pixels> = size(px(560.), px(64.));
+const SIZE: gpui_kit::Size<gpui_kit::Pixels> = size(px(560.), px(64.));
 /// The distance to the lower edge of the display.
-const MARGIN: gpui::Pixels = px(110.);
+const MARGIN: gpui_kit::Pixels = px(110.);
 const DURATION: Duration = Duration::from_secs(4);
 /// The user needs more time to read an error.
 const ERROR_DURATION: Duration = Duration::from_secs(8);
@@ -93,7 +96,7 @@ impl Render for Toast {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("toast")
-            .role(gpui::Role::Status)
+            .role(gpui_kit::Role::Status)
             .aria_label(self.0.clone())
             .size_full()
             .flex()
@@ -101,11 +104,11 @@ impl Render for Toast {
             .justify_center()
             .on_click(|_, window, _| window.remove_window())
             .child(
-                floating(cx.theme())
+                floating(cx)
                     .max_w(SIZE.width - px(32.))
                     .px_4()
                     .py_2()
-                    .text_size(px(13.))
+                    .text_size(TITLE)
                     .child(self.0.clone()),
             )
     }

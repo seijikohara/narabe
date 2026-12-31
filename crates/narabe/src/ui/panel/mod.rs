@@ -9,31 +9,39 @@ mod text_size;
 
 use std::collections::BTreeMap;
 
-use gpui::{
-    App, Context, Div, Entity, FocusHandle, Pixels, Render, Size, Subscription, Window, div,
-    prelude::*, px, size,
+use gpui_kit::{
+    App, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render, SharedString, Size,
+    Stateful, Subscription, Window,
+    component::{
+        ActiveTheme as _, Disableable as _,
+        button::ButtonVariants as _,
+        input::InputState,
+        separator::Separator,
+        slider::{Slider, SliderEvent, SliderState},
+    },
+    div,
+    prelude::*,
+    px, size,
 };
 use narabe_core::{Display, DisplayKey};
 use narabe_macos::{BrightnessMethod, ItemPosition};
 
 use crate::{
     actions::{CloseWindow, Quit, ShowSettings},
-    assets::Icon,
+    assets::IconName,
     brightness::LastChange,
     desktop::{BRIGHTNESS_STEP, Desktop},
     menu_bar,
     popover::{self, fit_to_content},
     settings::Settings,
-    theme::{ActiveTheme as _, Theme, follow_appearance},
+    theme::{follow_appearance, glass},
     ui::{
-        components::{Button, divider, icon, note, section_title, window_root},
+        components::{button, explained, icon, icon_button, note, section_title, window_root},
         identify,
-        slider::Slider,
-        text_input::TextInput,
     },
 };
 use arrangement::{Draft, Drag};
-use menu::{Menu, MenuItem};
+use menu::{MenuButton, MenuItem};
 use size_form::SizeForm;
 
 /// The size before the first measurement of the content.
@@ -45,6 +53,8 @@ const PADDING: Pixels = px(16.);
 const RESERVED_HEIGHT: Pixels = px(52.);
 /// The width of a number in percent, so that the slider keeps its size.
 const PERCENT_WIDTH: Pixels = px(38.);
+/// The largest value of the slider. VoiceOver reads the value in percent.
+const FULL_BRIGHTNESS: f32 = 100.;
 
 /// The view of the panel.
 pub struct Panel {
@@ -62,12 +72,13 @@ pub struct Panel {
     draft: Option<Draft>,
     /// The size of the desktop below the pointer.
     preview: Option<narabe_core::DesktopSize>,
-    menu: Option<Menu>,
+    /// The brightness of the selected display.
+    slider: Entity<SliderState>,
     /// The name of a desk that the user saves now.
-    new_desk: Option<Entity<TextInput>>,
+    new_desk: Option<Entity<InputState>>,
     /// The size of a display that the user enters now.
     size_form: Option<SizeForm>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 6],
 }
 
 /// Opens or closes the panel.
@@ -82,7 +93,7 @@ pub fn open(position: ItemPosition, cx: &mut App) {
 
 /// Closes the panel, for example before a window opens.
 pub fn close(cx: &mut App) {
-    popover::close::<Panel>(cx);
+    popover::close(cx);
 }
 
 impl Panel {
@@ -91,6 +102,7 @@ impl Panel {
         focus.focus(window, cx);
         let desktop = Desktop::shared(cx);
         desktop.read(cx).read_brightness();
+        let slider = cx.new(|_| SliderState::new().max(FULL_BRIGHTNESS).step(0.));
         menu_bar::set_highlighted(true, cx);
         Self {
             focus,
@@ -100,10 +112,14 @@ impl Panel {
             drag: None,
             draft: None,
             preview: None,
-            menu: None,
             new_desk: None,
             size_form: None,
             _subscriptions: [
+                cx.subscribe(&slider, |this, _, event, cx| {
+                    if let SliderEvent::Change(value) = event {
+                        this.change_brightness(value.end() / FULL_BRIGHTNESS, cx);
+                    }
+                }),
                 follow_appearance(window, cx),
                 cx.observe(&desktop, |this, _, cx| {
                     this.drop_old_draft(cx);
@@ -111,8 +127,11 @@ impl Panel {
                     cx.notify();
                 }),
                 cx.observe_global::<Settings>(|_, cx| cx.notify()),
+                // An open list or a button disappears together with its display.
+                cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
                 cx.on_release(|_, cx| menu_bar::set_highlighted(false, cx)),
             ],
+            slider,
             desktop,
         }
     }
@@ -136,17 +155,14 @@ impl Panel {
 
     /// Ends the innermost activity, or closes the panel.
     fn on_close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
-        let has_other_activity = self.drag.is_some()
-            || self.menu.is_some()
-            || self.new_desk.is_some()
-            || self.size_form.is_some();
+        let has_other_activity =
+            self.drag.is_some() || self.new_desk.is_some() || self.size_form.is_some();
         if !has_other_activity && self.draft.take().is_some() {
             // The focus stays on the display, so the user can move it again.
             cx.notify();
             return;
         }
         let is_active = self.drag.take().is_some()
-            || self.menu.take().is_some()
             || self.new_desk.take().is_some()
             || self.size_form.take().is_some()
             || self.preview.take().is_some();
@@ -158,7 +174,12 @@ impl Panel {
         }
     }
 
-    fn display_settings(&self, display: &Display, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn display_settings(
+        &self,
+        display: &Display,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let desktop = self.desktop.read(cx);
         let key = display.key.clone();
         let label = desktop.label(&key).unwrap_or(&display.name).to_owned();
@@ -167,27 +188,29 @@ impl Panel {
         let source = source.map(|source| desktop.label(source).unwrap_or("another display"));
         let source = source.map(|source| format!("Shows the image of {source}"));
         let symbol = if display.is_builtin {
-            Icon::Laptop
+            IconName::Laptop
         } else {
-            Icon::Display
+            IconName::Monitor
         };
         let role = match (display.is_main(), &source) {
             _ if !has_other_displays => None,
-            (true, _) => Some(note("Main display", theme).flex_none().into_any_element()),
+            (true, _) => Some(note("Main display", cx).flex_none().into_any_element()),
             (false, Some(_)) => None,
             (false, None) => {
                 let key = key.clone();
-                let button = Button::new("make-main", "Make main").on_click(cx.listener(
-                    move |this, _, _, cx| {
+                let button = button("make-main", "Make main")
+                    .outline()
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.desktop
                             .update(cx, |desktop, cx| desktop.set_main(&key, cx));
-                    },
-                ));
+                    }));
                 Some(button.into_any_element())
             }
         };
         let is_mirror = source.is_some();
         div()
+            // An open list belongs to one display, so it closes with the selection.
+            .id(SharedString::from(display.key.0.clone()))
             .flex()
             .flex_col()
             .gap_4()
@@ -198,21 +221,41 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .h(px(26.))
-                    .child(icon(symbol, theme.text_muted))
+                    .child(icon(symbol, cx.theme().muted_foreground))
                     .child(section_title(label).flex_1())
                     .children(role),
             )
-            .children(source.map(|source| note(source, theme)))
-            .when(!is_mirror, |this| {
-                this.child(self.text_size(display, theme, cx))
-            })
-            .child(self.brightness(display, theme, cx))
+            .children(source.map(|source| note(source, cx)))
+            .when(!is_mirror, |this| this.child(self.text_size(display, cx)))
+            .child(self.brightness(display, window, cx))
             .when(has_other_displays, |this| {
                 this.child(self.actions(display, cx))
             })
     }
 
-    fn brightness(&self, display: &Display, theme: &Theme, cx: &Context<Self>) -> Div {
+    fn change_brightness(&self, level: f32, cx: &mut Context<Self>) {
+        if let Some(key) = self.selected(cx).map(|display| display.key.clone()) {
+            self.desktop
+                .update(cx, |desktop, cx| desktop.set_brightness(&key, level, cx));
+        }
+    }
+
+    /// Changes the brightness by the same step as the keys of the keyboard.
+    ///
+    /// The step of the library also limits the positions of the pointer.
+    fn on_slider_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let step = match event.keystroke.key.as_str() {
+            "left" | "down" => -BRIGHTNESS_STEP,
+            "right" | "up" => BRIGHTNESS_STEP,
+            _ => return,
+        };
+        cx.stop_propagation();
+        self.slider.update(cx, |slider, cx| {
+            slider.step_thumb(false, step * FULL_BRIGHTNESS, window, cx);
+        });
+    }
+
+    fn brightness(&self, display: &Display, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let reading = self.desktop.read(cx).brightness(&display.key);
         let level = reading.and_then(|reading| reading.level);
         let explanation = match reading {
@@ -233,10 +276,24 @@ impl Panel {
                 (Some(_), LastChange::Accepted, _) => None,
             },
         };
-        let (desktop, key) = (self.desktop.clone(), display.key.clone());
-        let slider = Slider::new("Brightness", level, BRIGHTNESS_STEP, move |level, _, cx| {
-            desktop.update(cx, |desktop, cx| desktop.set_brightness(&key, level, cx));
-        });
+        // The keyboard, a shortcut, or another app can also change the brightness.
+        let value = level.unwrap_or_default() * FULL_BRIGHTNESS;
+        if self.slider.read(cx).value().end() != value {
+            self.slider
+                .update(cx, |slider, cx| slider.set_value(value, window, cx));
+        }
+        let slider = div()
+            .flex_1()
+            // Half of the thumb is outside the slider at each end.
+            .px_1()
+            .when(level.is_some(), |this| {
+                this.capture_key_down(cx.listener(Self::on_slider_key))
+            })
+            .child(
+                Slider::new(&self.slider)
+                    .disabled(level.is_none())
+                    .accessibility_label("Brightness"),
+            );
         let percent = level.map(|level| format!("{:.0}%", level * 100.));
         div()
             .flex()
@@ -246,7 +303,7 @@ impl Panel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon(Icon::Sun, theme.text_muted))
+                    .child(icon(IconName::Sun, cx.theme().muted_foreground))
                     .child(slider)
                     .child(
                         div()
@@ -258,7 +315,7 @@ impl Panel {
                     ),
             )
             .children(explanation.map(|text| {
-                note(text, theme)
+                note(text, cx)
                     .debug_selector(|| "brightness note".to_owned())
                     .pl_6()
             }))
@@ -274,23 +331,24 @@ impl Panel {
         let hint = matching_hint(desktop, display, label);
         let has_twins = desktop.twins().is_some();
         let reference = key.clone();
-        let matching = Button::new("match", "Match text sizes")
-            .icon(Icon::Match)
-            .hint(hint)
+        let matching = button("match", "Match text sizes")
+            .icon(IconName::ALargeSmall)
             .primary()
-            .enabled(!has_matching_texts)
+            .disabled(has_matching_texts)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.desktop
                     .update(cx, |desktop, cx| desktop.match_text_sizes(&reference, cx));
             }));
-        let swap = Button::new("swap", "Swap")
-            .icon(Icon::Swap)
-            .hint("Exchanges the two displays of the same model")
+        let swap = button("swap", "Swap")
+            .outline()
+            .icon(IconName::ArrowLeftRight)
+            .tooltip("Exchanges the two displays of the same model")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.desktop.update(cx, Desktop::swap_twins);
             }));
         let mirror = if is_mirror {
-            Button::new("mirror", "Stop mirroring")
+            button("mirror", "Stop mirroring")
+                .outline()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.desktop
                         .update(cx, |desktop, cx| desktop.set_mirror(&key, None, cx));
@@ -302,12 +360,12 @@ impl Panel {
         div()
             .flex()
             .gap_2()
-            .when(!is_mirror, |this| this.child(matching))
+            .when(!is_mirror, |this| this.child(explained(matching, hint)))
             .when(has_twins, |this| this.child(swap))
             .child(mirror)
     }
 
-    fn mirror_menu(&self, key: &DisplayKey, cx: &mut Context<Self>) -> Div {
+    fn mirror_menu(&self, key: &DisplayKey, cx: &mut Context<Self>) -> MenuButton {
         let desktop = self.desktop.read(cx);
         let items = desktop
             .labeled_displays()
@@ -321,11 +379,11 @@ impl Panel {
                 })
             })
             .collect();
-        let button = Button::new("mirror", "Mirror").hint("Shows the image of another display");
-        self.menu_button(Menu::Mirror, button, Some("Show the image of"), items, cx)
+        let tooltip = "Shows the image of another display";
+        MenuButton::new("mirror", "Mirror", tooltip, items, cx).title("Show the image of")
     }
 
-    fn footer(theme: &Theme) -> Div {
+    fn footer(cx: &App) -> Div {
         div()
             .flex()
             .items_center()
@@ -333,22 +391,23 @@ impl Panel {
             .px(PADDING)
             .py_2()
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(cx.theme().border)
             .child(
-                Button::new("identify", "Identify")
-                    .icon(Icon::Identify)
-                    .hint("Shows the name and the number on each display")
+                button("identify", "Identify")
+                    .outline()
+                    .icon(IconName::Hash)
+                    .tooltip("Shows the name and the number on each display")
                     .on_click(|_, _, cx| identify::show(cx)),
             )
             .child(div().flex_1())
             .child(
-                Button::icon_only("settings", "Settings", Icon::Settings)
-                    .hint("⌘,")
+                icon_button("settings", IconName::SlidersHorizontal, "Settings")
+                    .tooltip_with_action("Settings", &ShowSettings, None)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(ShowSettings), cx)),
             )
             .child(
-                Button::icon_only("quit", "Quit Narabe", Icon::Power)
-                    .hint("⌘Q")
+                icon_button("quit", IconName::Power, "Quit Narabe")
+                    .tooltip_with_action("Quit Narabe", &Quit, None)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx)),
             )
     }
@@ -377,7 +436,6 @@ pub(super) fn matching_hint(desktop: &Desktop, display: &Display, label: &str) -
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let content = div().flex_none().w_full().flex().flex_col();
         let content = match self.selected(cx).cloned() {
             None => content.child(
@@ -386,13 +444,13 @@ impl Render for Panel {
                     .child("No display is connected. Connect one to arrange it."),
             ),
             Some(display) => content
-                .child(self.arrangement(&display.key, &theme, window, cx))
-                .child(self.display_settings(&display, &theme, cx).pt_3().pb_4())
-                .child(divider(&theme))
-                .child(self.desks(&theme, cx)),
+                .child(self.arrangement(&display.key, window, cx))
+                .child(self.display_settings(&display, window, cx).pt_3().pb_4())
+                .child(Separator::horizontal())
+                .child(self.desks(cx)),
         };
-        let content = content.child(Self::footer(&theme));
-        window_root(&theme)
+        let content = content.child(Self::footer(cx));
+        window_root(cx)
             .on_children_prepainted(|children, window, cx| {
                 if let Some(content) = children.first() {
                     let available = window
@@ -409,9 +467,8 @@ impl Render for Panel {
             .id("panel")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_close))
-            .bg(theme.glass)
+            .bg(glass(cx))
             .overflow_y_scroll()
             .child(content)
-            .children(self.menu.map(|_| Self::menu_backdrop(cx)))
     }
 }

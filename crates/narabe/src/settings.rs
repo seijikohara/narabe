@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use gpui::{App, Global};
+use gpui_kit::{App, Global};
 use narabe_core::{Desk, Diagonal, DisplayKey, Layout};
 use narabe_macos::{Shortcut, read_text, write_text};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};

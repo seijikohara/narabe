@@ -3,7 +3,7 @@
 use std::mem;
 
 use futures_channel::mpsc;
-use gpui::{App, Global};
+use gpui_kit::{App, Global};
 use narabe_macos::{HotKeyError, HotKeys, Shortcut, StatusItem, StatusItemEvent};
 
 use crate::{

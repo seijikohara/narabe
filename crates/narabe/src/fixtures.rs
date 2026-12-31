@@ -9,7 +9,7 @@ use std::{
 };
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
-use gpui::{App, AppContext as _, Entity};
+use gpui_kit::{App, AppContext as _, Entity};
 use narabe_core::{
     Desk, DesktopSize, Display, DisplayKey, Layout, LengthUnit, Mode, ModeKey, PhysicalSize,
     Placement, Point, RefreshRate,
