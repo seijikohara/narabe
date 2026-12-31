@@ -3,17 +3,18 @@
 //! The question appears on every display. The user can therefore answer it, even
 //! if one display shows no image.
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, Context, DisplayId, FocusHandle, FontWeight, Global, Hsla, PathBuilder, Pixels,
     Render, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, canvas, div, point, prelude::*, px, size,
+    WindowKind, WindowOptions, base::Root, canvas, component::ActiveTheme as _, div, point,
+    prelude::*, px, size, transparent_black,
 };
 use narabe_core::{Phase, TRIAL_TIME, Trial};
 
 use crate::{
     actions::CloseWindow,
     desktop::Desktop,
-    theme::{ActiveTheme as _, follow_appearance, tabular_digits},
+    theme::{follow_appearance, glass, tabular_digits},
     ui::components::{Button, SECTION_SIZE, note, section_title, window_root},
     windows,
 };
@@ -43,7 +44,7 @@ struct Question<W> {
 
 /// The questions on the displays.
 #[derive(Default)]
-struct Open(Vec<Question<WindowHandle<Confirmation>>>);
+struct Open(Vec<Question<WindowHandle<Root>>>);
 
 impl Global for Open {}
 
@@ -129,7 +130,9 @@ fn open_window(place: Place, cx: &mut App) {
         ..WindowOptions::default()
     };
     let window = cx.open_window(options, |window, cx| {
-        cx.new(|cx| Confirmation::new(window, cx))
+        let view = cx.new(|cx| Confirmation::new(window, cx));
+        // The question has its own translucent background.
+        cx.new(|cx| Root::new(view, window, cx).bg(transparent_black()))
     });
     cx.spawn(async move |cx| {
         let result = window.await;
@@ -143,7 +146,7 @@ fn open_window(place: Place, cx: &mut App) {
 
 /// Continues after the framework created the window of a question. `None` is a
 /// failure.
-fn on_window(place: Place, window: Option<WindowHandle<Confirmation>>, cx: &mut App) {
+fn on_window(place: Place, window: Option<WindowHandle<Root>>, cx: &mut App) {
     let questions = &mut cx.default_global::<Open>().0;
     let index = questions
         .iter()
@@ -210,15 +213,15 @@ impl Render for Confirmation {
                     .inset_0()
                     .rounded_full()
                     .border(ARC_WIDTH)
-                    .border_color(theme.control),
+                    .border_color(theme.secondary),
             )
-            .child(paint_arc(part, theme.accent))
+            .child(paint_arc(part, theme.primary))
             .child(seconds.to_string());
         window_root(&theme)
             .on_action(|_: &CloseWindow, _, cx| {
                 Desktop::shared(cx).update(cx, Desktop::revert);
             })
-            .bg(theme.glass)
+            .bg(glass(cx))
             .flex()
             .flex_col()
             .justify_between()

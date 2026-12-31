@@ -1,12 +1,13 @@
 //! The list of the saved arrangements in the panel.
 
-use gpui::{Context, Div, KeyDownEvent, Pixels, Role, Window, div, prelude::*, px};
+use gpui_kit::{
+    Context, Div, KeyDownEvent, Pixels, Role, Window, component::Theme, div, prelude::*, px,
+};
 use narabe_core::Desk;
 
 use crate::{
     assets::Icon,
     settings::Settings,
-    theme::Theme,
     ui::{
         components::{Button, CONTROL_HEIGHT, control, icon, note, section_title},
         confirmation::ANSWER_FIRST,
@@ -84,7 +85,7 @@ impl Panel {
         let desktop = self.desktop.read(cx);
         let (is_current, has_trial) = (desktop.is_current(&desk), desktop.trial().is_some());
         let (id, name) = (desk.id, desk.name.clone());
-        let hover = theme.hover;
+        let hover = theme.accent;
         let shortcut = desk
             .shortcut
             .as_ref()
@@ -106,12 +107,9 @@ impl Panel {
                 this.desktop
                     .update(cx, |desktop, cx| desktop.apply_desk(&desk, cx));
             }))
-            .child(
-                div()
-                    .size(px(16.))
-                    .flex_none()
-                    .when(is_current, |this| this.child(icon(Icon::Check, theme.text))),
-            )
+            .child(div().size(px(16.)).flex_none().when(is_current, |this| {
+                this.child(icon(Icon::Check, theme.foreground))
+            }))
             .child(div().flex_1().min_w_0().truncate().child(name.clone()))
             .children(shortcut.map(|shortcut| note(shortcut, theme).flex_none()));
         let update = Button::new(("update", id as usize), "Update")
@@ -139,7 +137,7 @@ impl Panel {
     /// Asks for the name of a new desk.
     fn name_desk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| TextInput::new("Name of the desk", "Name, for example Office", cx));
-        gpui::Focusable::focus_handle(input.read(cx), cx).focus(window, cx);
+        gpui_kit::Focusable::focus_handle(input.read(cx), cx).focus(window, cx);
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         self.new_desk = Some(input);
         self.size_form = None;

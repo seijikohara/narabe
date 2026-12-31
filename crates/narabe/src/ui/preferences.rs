@@ -3,9 +3,13 @@
 use std::{any::Any, collections::BTreeMap, rc::Rc};
 
 use futures_channel::mpsc::unbounded;
-use gpui::{
+use gpui_kit::{
     App, Context, Div, Entity, FocusHandle, Pixels, Render, Role, SharedString, Size, Subscription,
-    Task, Window, div, prelude::*, px, size,
+    Task, Window,
+    component::{ActiveTheme as _, Theme},
+    div,
+    prelude::*,
+    px, size,
 };
 use narabe_core::Desk;
 use narabe_macos::{Error, KeyPress, LoginItemStatus, Shortcut};
@@ -17,7 +21,7 @@ use crate::{
     login_item::{self, LoginItem, MainApp},
     menu_bar,
     settings::{Command, Settings, ShortcutTarget, change, standard_use},
-    theme::{ActiveTheme as _, Theme, follow_appearance},
+    theme::follow_appearance,
     ui::{
         components::{
             BUILD, Button, CONTROL_HEIGHT, DISABLED_OPACITY, VERSION, control, divider, note,
@@ -298,7 +302,7 @@ impl Preferences {
             },
         );
         let login_note = match (&self.login_error, self.login_status) {
-            (Some(error), _) => Some(note(error.clone(), theme).text_color(theme.critical)),
+            (Some(error), _) => Some(note(error.clone(), theme).text_color(theme.danger)),
             (None, LoginItemStatus::Blocked) => Some(note(
                 "macOS blocks the start. Turn the switch on, and allow Narabe in the System \
                  Settings.",
@@ -406,13 +410,13 @@ impl Preferences {
             .children(self.recording_error.clone().map(|error| {
                 note(error, theme)
                     .debug_selector(|| "recording error".to_owned())
-                    .text_color(theme.critical)
+                    .text_color(theme.danger)
             }))
             .children(self.system_shortcuts.as_ref().err().map(|error| {
                 let text = format!("{error}. Narabe cannot find shortcuts that macOS also uses.");
                 note(text, theme)
                     .debug_selector(|| "unknown shortcuts".to_owned())
-                    .text_color(theme.critical)
+                    .text_color(theme.danger)
             }))
     }
 
@@ -441,7 +445,7 @@ impl Preferences {
             .as_ref()
             .filter(|(other, _)| *other == target)
             .map(|(_, text)| text.clone());
-        let hover = theme.hover;
+        let hover = theme.accent;
         let id = match target {
             ShortcutTarget::Command(command) => ("command", command as usize),
             ShortcutTarget::Desk(id) => ("desk", id as usize),
@@ -454,10 +458,10 @@ impl Preferences {
             .w(SHORTCUT_WIDTH)
             .h(CONTROL_HEIGHT)
             .rounded(px(6.))
-            .bg(theme.control)
-            .when(!has_value, |this| this.text_color(theme.text_muted))
+            .bg(theme.secondary)
+            .when(!has_value, |this| this.text_color(theme.muted_foreground))
             .hover(move |style| style.bg(hover))
-            .when(is_recording, |this| this.border_color(theme.focus_ring))
+            .when(is_recording, |this| this.border_color(theme.ring))
             .tooltip(tooltip("Click, and press the new keys"))
             .on_click(cx.listener(move |this, _, window, cx| this.record(target, window, cx)))
             .child(text);
@@ -477,7 +481,7 @@ impl Preferences {
             .children(conflict.map(|text| {
                 note(text, theme)
                     .debug_selector(|| "conflict".to_owned())
-                    .text_color(theme.critical)
+                    .text_color(theme.danger)
             }))
             .children(replacement.map(|text| note(text, theme)))
     }
@@ -586,7 +590,7 @@ impl Preferences {
             )
             .when(!is_name_valid, |this| {
                 this.child(
-                    note("Enter a name that no other desk has.", theme).text_color(theme.critical),
+                    note("Enter a name that no other desk has.", theme).text_color(theme.danger),
                 )
             })
             .child(note(displays.join(", "), theme).py_1())
@@ -620,7 +624,7 @@ impl Render for Preferences {
             },
         );
         window_root(&theme)
-            .bg(theme.panel)
+            .bg(theme.background)
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_close))
             .flex()

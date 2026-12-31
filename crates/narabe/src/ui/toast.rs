@@ -2,17 +2,18 @@
 
 use std::{fmt::Display, time::Duration};
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, Context, Global, Render, SharedString, Task, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, point, prelude::*, px, size,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, component::ActiveTheme as _, div, point,
+    prelude::*, px, size,
 };
 use narabe_macos::NativeWindow;
 
-use crate::{theme::ActiveTheme as _, ui::components::floating, windows};
+use crate::{ui::components::floating, windows};
 
-const SIZE: gpui::Size<gpui::Pixels> = size(px(560.), px(64.));
+const SIZE: gpui_kit::Size<gpui_kit::Pixels> = size(px(560.), px(64.));
 /// The distance to the lower edge of the display.
-const MARGIN: gpui::Pixels = px(110.);
+const MARGIN: gpui_kit::Pixels = px(110.);
 const DURATION: Duration = Duration::from_secs(4);
 /// The user needs more time to read an error.
 const ERROR_DURATION: Duration = Duration::from_secs(8);
@@ -93,7 +94,7 @@ impl Render for Toast {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("toast")
-            .role(gpui::Role::Status)
+            .role(gpui_kit::Role::Status)
             .aria_label(self.0.clone())
             .size_full()
             .flex()

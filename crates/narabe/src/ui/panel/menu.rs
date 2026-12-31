@@ -1,12 +1,13 @@
 //! The lists that open below a button of the panel.
 
-use gpui::{
-    Context, Div, Pixels, Role, SharedString, Toggled, anchored, deferred, div, prelude::*, px,
+use gpui_kit::{
+    Context, Div, Pixels, Role, SharedString, Toggled, anchored, component::ActiveTheme as _,
+    deferred, div, prelude::*, px,
 };
 
 use crate::{
     assets::Icon,
-    theme::{ActiveTheme as _, tabular_digits},
+    theme::tabular_digits,
     ui::components::{Button, CONTROL_HEIGHT, NOTE_SIZE, control, floating, icon, note},
 };
 
@@ -101,7 +102,7 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let hover = theme.hover;
+        let hover = theme.accent;
         let rows = items.into_iter().enumerate().map(|(index, item)| {
             let on_select = item.on_select;
             control(
@@ -131,7 +132,7 @@ impl Panel {
                     .size(px(16.))
                     .flex_none()
                     .when(item.is_selected, |this| {
-                        this.child(icon(Icon::Check, theme.text))
+                        this.child(icon(Icon::Check, theme.foreground))
                     }),
             )
             .child(div().flex_1().whitespace_nowrap().child(item.label))
@@ -139,7 +140,7 @@ impl Panel {
                 div()
                     .pl_3()
                     .text_size(NOTE_SIZE)
-                    .text_color(theme.text_muted)
+                    .text_color(theme.muted_foreground)
                     .whitespace_nowrap()
                     .child(text)
             }))

@@ -1,138 +1,99 @@
-//! Colors of the user interface.
+//! The colors and the text sizes of the user interface.
 //!
 //! The name of the app means "put side by side". The panel is a drawing table: a
 //! cool, neutral surface with thin lines, on which the displays are the drawing.
 //! The blue is hanada, a traditional color of indigo dye. It marks the selected
 //! display and every control that changes it.
+//!
+//! The file `theme.json` contains the colors of the components.
 
-use gpui::{App, Context, FontFeatures, Global, Hsla, Subscription, Window, WindowAppearance, rgb};
+use std::{rc::Rc, sync::Arc};
 
-/// The colors of one appearance.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Theme {
-    /// The background of windows.
-    pub panel: Hsla,
-    /// The background of the panel in the menu bar. The windows behind it are
-    /// visible through it.
-    pub glass: Hsla,
-    /// The background of groups on a window.
-    pub raised: Hsla,
-    /// The background of controls.
-    pub control: Hsla,
-    /// The background of the selected part of a control.
-    pub selection: Hsla,
-    /// The background of a control below the pointer.
-    pub hover: Hsla,
-    /// The background of tooltips and messages.
-    pub floating: Hsla,
-    pub border: Hsla,
-    /// The part of a slider or a switch that is off. It is visible on the panel
-    /// without another mark.
-    pub track: Hsla,
-    /// The part of a slider that the pointer moves.
-    pub knob: Hsla,
-    pub text: Hsla,
-    pub text_muted: Hsla,
-    /// Marks the selected display, and the most important button.
-    pub accent: Hsla,
-    /// The text on the accent color.
-    pub on_accent: Hsla,
-    pub focus_ring: Hsla,
-    pub critical: Hsla,
-    pub shadow: Hsla,
+use gpui_kit::{
+    App, Context, FontFeatures, Global, Hsla, Rems, Subscription, Window, WindowAppearance,
+    component::{ActiveTheme as _, Theme, ThemeConfig, ThemeMode, ThemeSet},
+    rems,
+};
+
+/// The text size of titles.
+pub const TITLE: Rems = rems(0.8125);
+/// The text size of controls and lists.
+pub const BODY: Rems = rems(0.78125);
+/// The text size of secondary information.
+pub const CAPTION: Rems = rems(0.71875);
+
+const THEMES: &str = include_str!("../assets/theme.json");
+/// The opacity of the panel in the menu bar and of the question after a change.
+const GLASS_OPACITY: f32 = 0.9;
+
+/// The themes of the light and the dark appearance.
+struct Themes {
+    light: Rc<ThemeConfig>,
+    dark: Rc<ThemeConfig>,
 }
 
-impl Global for Theme {}
+impl Global for Themes {}
 
-impl Theme {
-    /// Returns the theme that matches the appearance of macOS.
-    pub fn for_appearance(appearance: WindowAppearance) -> Self {
-        match appearance {
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::dark(),
-            WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
-        }
-    }
-
-    pub fn dark() -> Self {
-        Self {
-            panel: color(0x1C_21_26),
-            glass: color(0x1C_21_26).opacity(0.9),
-            raised: color(0xE4_ED_F2).opacity(0.05),
-            control: color(0xE4_ED_F2).opacity(0.1),
-            selection: color(0x4C_57_61),
-            hover: color(0xE4_ED_F2).opacity(0.08),
-            floating: color(0x2C_33_3A),
-            border: color(0xE4_ED_F2).opacity(0.12),
-            track: color(0x6F_7E_8A),
-            knob: color(0xF4_F8_FA),
-            text: color(0xEC_F1_F4),
-            text_muted: color(0xA1_AE_B8),
-            accent: color(0x5F_B6_E3),
-            on_accent: color(0x08_1C_28),
-            focus_ring: color(0x8F_CF_F0),
-            critical: color(0xF5_84_7C),
-            shadow: gpui::black().opacity(0.45),
-        }
-    }
-
-    pub fn light() -> Self {
-        Self {
-            panel: color(0xF3_F6_F8),
-            glass: color(0xF3_F6_F8).opacity(0.9),
-            raised: color(0xFF_FF_FF).opacity(0.75),
-            control: color(0x17_2A_36).opacity(0.07),
-            selection: color(0xFF_FF_FF),
-            hover: color(0x17_2A_36).opacity(0.05),
-            floating: color(0xFF_FF_FF),
-            border: color(0x17_2A_36).opacity(0.12),
-            track: color(0x7E_8F_9B),
-            knob: color(0xFF_FF_FF),
-            text: color(0x17_2A_36),
-            text_muted: color(0x50_61_6D),
-            accent: color(0x1B_6F_A8),
-            on_accent: color(0xFF_FF_FF),
-            focus_ring: color(0x2E_86_C1),
-            critical: color(0xBD_26_2C),
-            shadow: color(0x17_2A_36).opacity(0.22),
-        }
-    }
+/// Installs the colors that match the appearance of macOS.
+///
+/// Call the function once, after `gpui_kit::init`.
+pub fn init(cx: &mut App) {
+    let (light, dark) = load();
+    cx.set_global(Themes {
+        light: Rc::new(light),
+        dark: Rc::new(dark),
+    });
+    apply(cx.window_appearance(), cx);
 }
 
-/// Access to the current theme.
-pub trait ActiveTheme {
-    fn theme(&self) -> &Theme;
+/// Changes the colors to an appearance.
+pub fn apply(appearance: WindowAppearance, cx: &mut App) {
+    let themes = cx.global::<Themes>();
+    let (light, dark) = (themes.light.clone(), themes.dark.clone());
+    Theme::update(cx, |theme| {
+        theme.light_theme = light;
+        theme.dark_theme = dark;
+    });
+    Theme::change(appearance, None, cx);
 }
 
-impl ActiveTheme for App {
-    fn theme(&self) -> &Theme {
-        self.global::<Theme>()
-    }
+fn load() -> (ThemeConfig, ThemeConfig) {
+    let set: ThemeSet = serde_json::from_str(THEMES).expect("the embedded themes are valid");
+    let find = |mode| {
+        set.themes
+            .iter()
+            .find(|theme| theme.mode == mode)
+            .expect("the file contains both themes")
+            .clone()
+    };
+    (find(ThemeMode::Light), find(ThemeMode::Dark))
 }
 
-/// Keeps the theme in step with the appearance of macOS. The root view of every
+/// Keeps the colors in step with the appearance of macOS. The root view of every
 /// window needs a subscription, because macOS reports the change to each window.
 pub fn follow_appearance<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Subscription {
     cx.observe_window_appearance(window, |_, window, cx| {
-        let theme = Theme::for_appearance(window.appearance());
-        if *cx.theme() != theme {
-            cx.set_global(theme);
-            cx.refresh_windows();
+        let appearance = window.appearance();
+        if ThemeMode::from(appearance) != cx.theme().mode {
+            apply(appearance, cx);
         }
     })
 }
 
-/// Gives every digit the same width, so changing values do not shift.
-pub fn tabular_digits() -> FontFeatures {
-    FontFeatures(std::sync::Arc::new(vec![("tnum".to_owned(), 1)]))
+/// Returns the background of the panel in the menu bar and of the question after
+/// a change. The windows behind them are visible through it.
+pub fn glass(cx: &App) -> Hsla {
+    cx.theme().background.opacity(GLASS_OPACITY)
 }
 
-fn color(hex: u32) -> Hsla {
-    rgb(hex).into()
+/// Gives every digit the same width, so changing values do not shift.
+pub fn tabular_digits() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)]))
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::Rgba;
+    use gpui_kit::{Rgba, TestAppContext};
 
     use super::*;
 
@@ -158,28 +119,63 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
-    #[test]
-    fn texts_and_controls_are_visible() {
-        for theme in [Theme::dark(), Theme::light()] {
-            let control = theme.panel.blend(theme.control);
-            for (color, background, minimum) in [
-                (theme.text, theme.panel, MIN_TEXT_CONTRAST),
-                (theme.text_muted, theme.panel, MIN_TEXT_CONTRAST),
-                (theme.text_muted, theme.floating, MIN_TEXT_CONTRAST),
-                (theme.critical, theme.panel, MIN_TEXT_CONTRAST),
-                (theme.accent, theme.panel, MIN_TEXT_CONTRAST),
-                (theme.on_accent, theme.accent, MIN_TEXT_CONTRAST),
-                (theme.text, control, MIN_TEXT_CONTRAST),
-                (theme.text_muted, control, MIN_TEXT_CONTRAST),
-                (theme.text, theme.selection, MIN_TEXT_CONTRAST),
-                (theme.text, theme.floating, MIN_TEXT_CONTRAST),
-                (theme.accent, control, MIN_CONTROL_CONTRAST),
-                (theme.focus_ring, theme.panel, MIN_CONTROL_CONTRAST),
-                (theme.track, theme.panel, MIN_CONTROL_CONTRAST),
-            ] {
-                let contrast = contrast(color, background);
-                assert!(contrast >= minimum, "{color} on {background}: {contrast}");
+    #[gpui_kit::test]
+    fn texts_and_controls_are_visible(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            init(cx);
+            for appearance in [WindowAppearance::Light, WindowAppearance::Dark] {
+                apply(appearance, cx);
+                let theme = cx.theme();
+                let window = theme.background;
+                let [group, control, pressed, sidebar] = [
+                    theme.group_box,
+                    theme.secondary,
+                    theme.secondary_active,
+                    theme.sidebar,
+                ]
+                .map(|color| window.blend(color));
+                for (color, background, minimum) in [
+                    (theme.foreground, window, MIN_TEXT_CONTRAST),
+                    (theme.muted_foreground, window, MIN_TEXT_CONTRAST),
+                    (theme.muted_foreground, group, MIN_TEXT_CONTRAST),
+                    (theme.muted_foreground, control, MIN_TEXT_CONTRAST),
+                    (theme.muted_foreground, theme.popover, MIN_TEXT_CONTRAST),
+                    (theme.popover_foreground, theme.popover, MIN_TEXT_CONTRAST),
+                    (theme.secondary_foreground, pressed, MIN_TEXT_CONTRAST),
+                    (
+                        theme.sidebar_accent_foreground,
+                        sidebar.blend(theme.sidebar_accent),
+                        MIN_TEXT_CONTRAST,
+                    ),
+                    (theme.danger, window, MIN_TEXT_CONTRAST),
+                    (theme.danger_foreground, theme.danger, MIN_TEXT_CONTRAST),
+                    (theme.primary, window, MIN_TEXT_CONTRAST),
+                    (theme.primary_foreground, theme.primary, MIN_TEXT_CONTRAST),
+                    (
+                        theme.primary_foreground,
+                        theme.primary_hover,
+                        MIN_TEXT_CONTRAST,
+                    ),
+                    (
+                        theme.primary_foreground,
+                        theme.primary_active,
+                        MIN_TEXT_CONTRAST,
+                    ),
+                    (theme.primary, control, MIN_CONTROL_CONTRAST),
+                    (theme.ring, window, MIN_CONTROL_CONTRAST),
+                    (theme.input, window, MIN_CONTROL_CONTRAST),
+                    (theme.slider_bar, window, MIN_CONTROL_CONTRAST),
+                    (theme.switch, window, MIN_CONTROL_CONTRAST),
+                    (theme.switch_thumb, theme.switch, MIN_CONTROL_CONTRAST),
+                ] {
+                    let contrast = contrast(color, background);
+                    assert!(
+                        contrast >= minimum,
+                        "{appearance:?}: {color} on {background}: {contrast}"
+                    );
+                }
             }
-        }
+        });
     }
 }

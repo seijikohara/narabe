@@ -13,10 +13,10 @@
 use std::{fs::File, io::BufWriter, path::Path, sync::Arc, time::Duration};
 
 use anyhow::{Context as _, Result};
-use gpui::{
+use gpui_kit::{
     App, Entity, HeadlessAppContext, IntoElement, KeyDownEvent, Keystroke, Modifiers, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, Render, Size,
-    Window, div, prelude::*, px,
+    Window, WindowAppearance, base::Root, component::ActiveTheme as _, div, prelude::*, px,
 };
 use image::{
     DynamicImage, RgbaImage,
@@ -29,7 +29,7 @@ use narabe::{
     desktop::Desktop,
     fixtures::{self, FakeMac},
     settings::Settings,
-    theme::{ActiveTheme as _, Theme},
+    theme,
     ui::{
         confirmation::{self, Confirmation},
         identify::{self, Sign},
@@ -72,25 +72,25 @@ struct Scene {
     displays: Vec<Display>,
     readings: Vec<Reading>,
     settings: Settings,
-    theme: fn() -> Theme,
+    appearance: WindowAppearance,
     /// Whether macOS accepts the arrangement before a trial again.
     has_way_back: bool,
 }
 
 impl Scene {
-    fn new(theme: fn() -> Theme) -> Self {
+    fn new(appearance: WindowAppearance) -> Self {
         Self {
             displays: fixtures::displays(),
             readings: fixtures::readings(),
             settings: fixtures::settings(),
-            theme,
+            appearance,
             has_way_back: true,
         }
     }
 
     /// The MacBook shows the image of the main display. The names are long.
-    fn mirrored(theme: fn() -> Theme) -> Self {
-        let mut scene = Self::new(theme);
+    fn mirrored(appearance: WindowAppearance) -> Self {
+        let mut scene = Self::new(appearance);
         let mut layout = Layout::of(&scene.displays);
         let (built_in, left) = (
             fixtures::key(fixtures::BUILT_IN),
@@ -110,13 +110,18 @@ impl Scene {
         &self,
         size: Size<Pixels>,
         steps: &[Step],
-        build: &impl Fn(&mut Window, &mut gpui::Context<V>) -> V,
+        build: &impl Fn(&mut Window, &mut gpui_kit::Context<V>) -> V,
     ) -> Result<RgbaImage> {
         let mut cx = app(self)?;
-        let window = cx.open_window(size, |window, cx| cx.new(|cx| build(window, cx)))?;
+        let window = cx.open_window(size, |window, cx| {
+            let view = cx.new(|cx| build(window, cx));
+            // Nothing is behind the panel, so the picture has an opaque background.
+            let background = cx.theme().background;
+            cx.new(|cx| Root::new(view, window, cx).bg(background))
+        })?;
         cx.run_until_parked();
-        // GPUI announces the appearance of a new window, which replaces the theme.
-        cx.update(|cx| cx.set_global(self.opaque_theme()));
+        // GPUI announces the appearance of a new window, which replaces the colors.
+        cx.update(|cx| theme::apply(self.appearance, cx));
         let draw = |cx: &mut HeadlessAppContext| {
             let result = cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx));
             cx.run_until_parked();
@@ -133,20 +138,11 @@ impl Scene {
         cx.capture_screenshot(window.into())
     }
 
-    /// Returns the theme for a picture. Nothing is behind the panel.
-    fn opaque_theme(&self) -> Theme {
-        let theme = (self.theme)();
-        Theme {
-            glass: theme.panel,
-            ..theme
-        }
-    }
-
-    fn single(theme: fn() -> Theme) -> Self {
+    fn single(appearance: WindowAppearance) -> Self {
         Self {
             displays: vec![fixtures::built_in()],
             settings: Settings::default(),
-            ..Self::new(theme)
+            ..Self::new(appearance)
         }
     }
 }
@@ -160,37 +156,37 @@ fn main() -> Result<()> {
         directory: Path::new(&directory),
     };
     let is_complete = arguments.any(|argument| argument == "--all");
-    for (suffix, theme) in [
-        ("dark", Theme::dark as fn() -> Theme),
-        ("light", Theme::light),
+    for (suffix, appearance) in [
+        ("dark", WindowAppearance::Dark),
+        ("light", WindowAppearance::Light),
     ] {
         let name = |name: &str| format!("{name}-{suffix}");
-        output.panel(&name("panel"), Scene::new(theme), vec![])?;
+        output.panel(&name("panel"), Scene::new(appearance), vec![])?;
         output.panel(
             &name("preview"),
-            Scene::new(theme),
+            Scene::new(appearance),
             vec![Step::Move(at(86., 270.), false)],
         )?;
         output.panel(
             &name("arrange"),
-            Scene::new(theme),
+            Scene::new(appearance),
             vec![
                 Step::Press(at(330., 90.)),
                 Step::Move(at(250., 100.), true),
                 Step::Move(at(100., 138.), true),
             ],
         )?;
-        output.confirmation(&name("confirmation"), Scene::new(theme))?;
+        output.confirmation(&name("confirmation"), Scene::new(appearance))?;
         for (tab, file) in [
             (Tab::General, "settings-general"),
             (Tab::Shortcuts, "settings-shortcuts"),
             (Tab::Desks, "settings-desks"),
         ] {
-            output.preferences(&name(file), Scene::new(theme), tab)?;
+            output.preferences(&name(file), Scene::new(appearance), tab)?;
         }
         output.window(
             &name("identify"),
-            Scene::new(theme),
+            Scene::new(appearance),
             identify::SIZE,
             vec![],
             |_, cx| {
@@ -203,35 +199,47 @@ fn main() -> Result<()> {
         )?;
         if is_complete {
             let mut keys = vec![Step::Key("tab"); 3];
-            output.panel(&name("focus"), Scene::new(theme), keys.clone())?;
+            output.panel(&name("focus"), Scene::new(appearance), keys.clone())?;
             keys.extend([Step::Key("alt-left"); 31]);
-            output.panel(&name("keyboard"), Scene::new(theme), keys)?;
-            output.panel(&name("single"), Scene::single(theme), vec![])?;
+            output.panel(&name("keyboard"), Scene::new(appearance), keys)?;
+            output.panel(&name("single"), Scene::single(appearance), vec![])?;
             output.panel(
                 &name("mirror"),
-                Scene::mirrored(theme),
+                Scene::mirrored(appearance),
                 click(at(171., 104.)),
             )?;
-            output.panel(&name("dimmed"), Scene::new(theme), click(at(220., 90.)))?;
-            output.panel(&name("save-desk"), Scene::new(theme), click(at(300., 531.)))?;
-            let mut scene = Scene::new(theme);
+            output.panel(
+                &name("dimmed"),
+                Scene::new(appearance),
+                click(at(220., 90.)),
+            )?;
+            output.panel(
+                &name("save-desk"),
+                Scene::new(appearance),
+                click(at(300., 531.)),
+            )?;
+            let mut scene = Scene::new(appearance);
             scene.displays[0].physical_size = None;
             output.panel(&name("no-size"), scene, click(at(320., 335.)))?;
-            let mut scene = Scene::new(theme);
+            let mut scene = Scene::new(appearance);
             for id in 3..12 {
                 let mut desk = scene.settings.desks[1].clone();
                 (desk.id, desk.name) = (id, format!("Desk {id}"));
                 scene.settings.desks.push(desk);
             }
             output.panel(&name("many-desks"), scene, vec![])?;
-            let mut scene = Scene::new(theme);
+            let mut scene = Scene::new(appearance);
             scene.settings = Settings::default();
             output.preferences(&name("settings-empty"), scene, Tab::Desks)?;
-            output.panel(&name("sizes"), Scene::new(theme), click(at(230., 238.)))?;
-            let mut scene = Scene::new(theme);
+            output.panel(
+                &name("sizes"),
+                Scene::new(appearance),
+                click(at(230., 238.)),
+            )?;
+            let mut scene = Scene::new(appearance);
             scene.has_way_back = false;
             output.confirmation(&name("confirmation-rejected"), scene)?;
-            output.panel(&name("trial"), Scene::new(theme), click(at(86., 270.)))?;
+            output.panel(&name("trial"), Scene::new(appearance), click(at(86., 270.)))?;
         }
     }
     Ok(())
@@ -280,7 +288,7 @@ impl Output<'_> {
         scene: Scene,
         size: Size<Pixels>,
         steps: Vec<Step>,
-        build: impl Fn(&mut Window, &mut gpui::Context<V>) -> V,
+        build: impl Fn(&mut Window, &mut gpui_kit::Context<V>) -> V,
     ) -> Result<()> {
         // The panel gets the height of its content, but its content fills only the
         // size that the window has when it opens. The first picture contains the
@@ -316,23 +324,26 @@ impl Output<'_> {
 struct OnDesktop(Entity<Sign>);
 
 impl Render for OnDesktop {
-    fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
         div()
             .size_full()
-            .bg(cx.theme().panel)
-            .text_color(cx.theme().text)
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
             .child(self.0.clone())
     }
 }
 
 /// Creates an app without a display.
 fn app(scene: &Scene) -> Result<HeadlessAppContext> {
-    let text_system = gpui_platform::current_platform(true).text_system();
+    let text_system = gpui_kit::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(Assets), || {
-        gpui_platform::current_headless_renderer()
+        gpui_kit::platform::current_headless_renderer()
     });
     let sender = cx.update(|cx| {
-        cx.set_global(scene.opaque_theme());
+        gpui_kit::init(cx);
+        theme::init(cx);
+        theme::apply(scene.appearance, cx);
+        cx.set_reduce_motion(true);
         cx.set_global(scene.settings.clone());
         actions::init(cx);
         text_input::init(cx);

@@ -3,7 +3,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use futures_channel::mpsc::UnboundedSender;
-use gpui::TestAppContext;
+use gpui_kit::TestAppContext;
 use narabe_core::{GAP_TIME, MAXIMUM_REPETITIONS, RESTORE_ATTEMPTS, TRIAL_TIME};
 
 use super::*;
@@ -188,7 +188,7 @@ fn settings_with_desk() -> Settings {
     settings
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_restoration_starts_again(cx: &mut TestAppContext) {
     let (mut fixture, before, after) = Fixture::with_trial(cx);
     fixture.reject_requests(true);
@@ -208,7 +208,7 @@ fn a_rejected_restoration_starts_again(cx: &mut TestAppContext) {
     assert_eq!(fixture.requests(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn macos_restores_its_arrangement_after_the_last_attempt(cx: &mut TestAppContext) {
     let (mut fixture, before, _) = Fixture::with_trial(cx);
     fixture.reject_requests(true);
@@ -223,7 +223,7 @@ fn macos_restores_its_arrangement_after_the_last_attempt(cx: &mut TestAppContext
     assert!(fixture.notices().contains(&Notice::Recovered));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_trial_without_a_way_back_stays(cx: &mut TestAppContext) {
     let (mut fixture, before, _) = Fixture::with_trial(cx);
     fixture.reject_requests(true);
@@ -243,7 +243,7 @@ fn a_trial_without_a_way_back_stays(cx: &mut TestAppContext) {
     assert!(!fixture.has_trial());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_missing_display_does_not_prevent_the_way_back(cx: &mut TestAppContext) {
     let (mut fixture, before, _) = Fixture::with_trial(cx);
     // The time ends before macOS reports the change.
@@ -263,7 +263,7 @@ fn a_missing_display_does_not_prevent_the_way_back(cx: &mut TestAppContext) {
     assert_eq!(fixture.requests(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn other_displays_end_the_trial(cx: &mut TestAppContext) {
     let (mut fixture, before, after) = Fixture::with_trial(cx);
     let rest = part(&before, &[LEFT, BUILT_IN]);
@@ -283,7 +283,7 @@ fn other_displays_end_the_trial(cx: &mut TestAppContext) {
     assert_eq!(fixture.requests(), [(before, Lifetime::Permanent)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_trial_without_displays_waits_for_the_first_one(cx: &mut TestAppContext) {
     let (mut fixture, before, after) = Fixture::with_trial(cx);
     fixture.report(Vec::new());
@@ -297,7 +297,7 @@ fn a_trial_without_displays_waits_for_the_first_one(cx: &mut TestAppContext) {
     assert!(!fixture.has_trial());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_second_change_restores_the_arrangement(cx: &mut TestAppContext) {
     let (mut fixture, before, after) = Fixture::with_trial(cx);
     let mut layout = after;
@@ -308,7 +308,7 @@ fn a_rejected_second_change_restores_the_arrangement(cx: &mut TestAppContext) {
     assert!(!fixture.has_trial());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_desk_replaces_the_arrangement_before_the_trial(cx: &mut TestAppContext) {
     let (mut fixture, before, _) = Fixture::with_trial(cx);
     let desk = fixtures::desks().remove(1);
@@ -325,7 +325,7 @@ fn a_desk_replaces_the_arrangement_before_the_trial(cx: &mut TestAppContext) {
     assert_eq!(fixture.requests(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_desk_leaves_a_confirmed_arrangement(cx: &mut TestAppContext) {
     let (mut fixture, before, _) = Fixture::with_trial(cx);
     let mut desk = fixtures::desks().remove(1);
@@ -346,7 +346,7 @@ fn a_rejected_desk_leaves_a_confirmed_arrangement(cx: &mut TestAppContext) {
     assert_eq!(fixture.layout(), before);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_desk_for_other_displays_does_not_end_the_trial(cx: &mut TestAppContext) {
     let (mut fixture, _, after) = Fixture::with_trial(cx);
     let mut desk = fixtures::desks().remove(1);
@@ -356,7 +356,7 @@ fn a_desk_for_other_displays_does_not_end_the_trial(cx: &mut TestAppContext) {
     assert_eq!(fixture.layout(), after);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn keep_confirms_what_the_displays_show(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(Settings::default(), cx);
     // macOS selects another size for the source of the mirror.
@@ -375,7 +375,7 @@ fn keep_confirms_what_the_displays_show(cx: &mut TestAppContext) {
     assert!(!fixture.has_trial());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_confirmation_restores_the_arrangement(cx: &mut TestAppContext) {
     let (mut fixture, before, after) = Fixture::with_trial(cx);
     fixture.mac.state.borrow_mut().rejected = Some(after);
@@ -385,7 +385,7 @@ fn a_rejected_confirmation_restores_the_arrangement(cx: &mut TestAppContext) {
     assert_eq!(fixture.failures().len(), 1);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_desk_never_contains_an_arrangement_of_a_trial(cx: &mut TestAppContext) {
     let (mut fixture, _, _) = Fixture::with_trial(cx);
     let desks = fixtures::desks();
@@ -406,7 +406,7 @@ fn a_desk_never_contains_an_arrangement_of_a_trial(cx: &mut TestAppContext) {
     assert_eq!(saved[1].layout, fixture.layout());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_change_without_a_question_ends_the_trial(cx: &mut TestAppContext) {
     let (mut fixture, before, after) = Fixture::with_trial(cx);
     fixture.cx.update(|cx| {
@@ -427,7 +427,7 @@ fn a_change_without_a_question_ends_the_trial(cx: &mut TestAppContext) {
     assert_eq!(fixture.requests(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_failed_reading_changes_nothing(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(settings_with_desk(), cx);
     let set_error = |fixture: &Fixture<'_>, error| {
@@ -451,7 +451,7 @@ fn a_failed_reading_changes_nothing(cx: &mut TestAppContext) {
     assert_eq!(fixture.failures(), [""; 0]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_short_gap_keeps_the_changes_of_the_user(cx: &mut TestAppContext) {
     let mut settings = settings_with_desk();
     settings.asks_before_keeping = false;
@@ -486,7 +486,7 @@ fn a_short_gap_keeps_the_changes_of_the_user(cx: &mut TestAppContext) {
     assert_eq!(fixture.notices(), [Notice::Restored("Studio".to_owned())]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_display_that_rejects_its_mode_gets_no_endless_arrangement(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(settings_with_desk(), cx);
     let desk = fixture.layout();
@@ -511,7 +511,7 @@ fn a_display_that_rejects_its_mode_gets_no_endless_arrangement(cx: &mut TestAppC
     assert_eq!(reconnect(narabe_core::REPETITION_TIME), (1, vec![]));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_automatic_desk_has_no_success_message(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(settings_with_desk(), cx);
     let displays = displays_with(&fixture.layout());
@@ -542,7 +542,7 @@ fn start_with_desk(
     (fixture, current, desk)
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_app_asks_about_the_desk_at_its_start(cx: &mut TestAppContext) {
     let (mut fixture, _, desk) = start_with_desk(|_| (), cx);
     fixture.update(Desktop::apply_desk_at_start);
@@ -561,7 +561,7 @@ fn the_app_asks_about_the_desk_at_its_start(cx: &mut TestAppContext) {
     assert_eq!(fixture.brightness_levels(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn without_an_answer_the_desk_of_the_start_has_no_effect(cx: &mut TestAppContext) {
     let (mut fixture, current, _) = start_with_desk(|_| (), cx);
     fixture.update(Desktop::apply_desk_at_start);
@@ -573,7 +573,7 @@ fn without_an_answer_the_desk_of_the_start_has_no_effect(cx: &mut TestAppContext
     assert_eq!(fixture.brightness_levels(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_desk_of_the_start_follows_the_settings(cx: &mut TestAppContext) {
     let (mut fixture, _, desk) = start_with_desk(|_| (), cx);
     let mut start = |change: fn(&mut Settings)| {
@@ -603,7 +603,7 @@ fn the_desk_of_the_start_follows_the_settings(cx: &mut TestAppContext) {
     assert_eq!(start(|_| ()), (Vec::new(), levels));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_desk_at_the_start_changes_nothing(cx: &mut TestAppContext) {
     let (mut fixture, current, _) = start_with_desk(|_| (), cx);
     fixture.reject_requests(true);
@@ -615,7 +615,7 @@ fn a_rejected_desk_at_the_start_changes_nothing(cx: &mut TestAppContext) {
     assert_eq!(fixture.layout(), current);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_desk_of_the_start_needs_its_displays(cx: &mut TestAppContext) {
     let (mut fixture, current, _) = start_with_desk(|_| (), cx);
     let others = displays_with(&part(&current, &[LEFT, BUILT_IN]));
@@ -649,7 +649,7 @@ fn start_without_displays(
     (fixture, current, desk)
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_failed_first_reading_does_not_apply_the_desk(cx: &mut TestAppContext) {
     let failure = Err(Error::Displays(1_000));
     let (mut fixture, current, desk) = start_without_displays(failure, false, cx);
@@ -666,7 +666,7 @@ fn a_failed_first_reading_does_not_apply_the_desk(cx: &mut TestAppContext) {
     assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_failed_first_reading_delays_the_question_about_the_desk(cx: &mut TestAppContext) {
     let failure = Err(Error::Displays(1_000));
     let (mut fixture, _, desk) = start_without_displays(failure, true, cx);
@@ -679,14 +679,14 @@ fn a_failed_first_reading_delays_the_question_about_the_desk(cx: &mut TestAppCon
     assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.3)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_first_display_of_a_mac_without_displays_is_a_connection(cx: &mut TestAppContext) {
     let (mut fixture, _, desk) = start_without_displays(Ok(Vec::new()), false, cx);
     fixture.update(Desktop::refresh);
     assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_choice_during_the_question_replaces_the_brightness_of_the_desk(cx: &mut TestAppContext) {
     let (mut fixture, _, _) = start_with_desk(|_| (), cx);
     fixture.update(Desktop::apply_desk_at_start);
@@ -695,7 +695,7 @@ fn a_choice_during_the_question_replaces_the_brightness_of_the_desk(cx: &mut Tes
     assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.6)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_saved_dimming_does_not_replace_the_brightness_of_the_desk(cx: &mut TestAppContext) {
     let mut settings = settings_with_desk();
     settings.dimming = settings_with_dimming().dimming;
@@ -729,7 +729,7 @@ fn readings_with(level: Option<f32>) -> Vec<Reading> {
     readings
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_step_after_a_pause_starts_from_the_real_value(cx: &mut TestAppContext) {
     use brightness::Command::{Change, Measure};
     let mut fixture = Fixture::new(Settings::default(), cx);
@@ -760,7 +760,7 @@ fn a_step_after_a_pause_starts_from_the_real_value(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn each_step_stays_in_the_range(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(Settings::default(), cx);
     fixture.advance(FRESH_TIME);
@@ -773,7 +773,7 @@ fn each_step_stays_in_the_range(cx: &mut TestAppContext) {
     assert_eq!(fixture.brightness_levels(), [(key(LEFT), 0.75)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_display_without_an_answer_gets_no_step(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(Settings::default(), cx);
     // The display does not answer, or it is not connected any more.
@@ -791,7 +791,7 @@ fn a_display_without_an_answer_gets_no_step(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_choice_during_the_reading_replaces_the_steps(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(Settings::default(), cx);
     fixture.advance(FRESH_TIME);
@@ -821,7 +821,7 @@ fn start_with_dimming(cx: &mut TestAppContext) -> Fixture<'_> {
     Fixture::with_readings(settings_with_dimming(), readings, cx)
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_app_darkens_an_image_again_after_a_start(cx: &mut TestAppContext) {
     let mut fixture = start_with_dimming(cx);
     // The left display accepts commands, so it keeps its brightness itself.
@@ -841,7 +841,7 @@ fn the_app_darkens_an_image_again_after_a_start(cx: &mut TestAppContext) {
     assert_eq!(fixture.saved_dimming(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
     use brightness::Command::{Change, Check, Read, Restore};
     let mut fixture = start_with_dimming(cx);
@@ -876,7 +876,7 @@ fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
     assert_eq!(fixture.mac.commands(), [Restore]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_rejected_choice_replaces_the_saved_dimming(cx: &mut TestAppContext) {
     let mut rejection = fixtures::readings();
     rejection[1].level = Some(1.);
@@ -898,7 +898,7 @@ fn a_rejected_choice_replaces_the_saved_dimming(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_request_before_the_first_reading_replaces_the_saved_dimming(cx: &mut TestAppContext) {
     let mut fixture = Fixture::with_readings(settings_with_dimming(), Vec::new(), cx);
     fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.75, cx));
@@ -909,7 +909,7 @@ fn a_request_before_the_first_reading_replaces_the_saved_dimming(cx: &mut TestAp
     assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.75)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_app_saves_only_the_dimming_by_software(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(Settings::default(), cx);
     for level in [0.6, 0.5, 0.4] {
@@ -929,7 +929,7 @@ fn the_app_saves_only_the_dimming_by_software(cx: &mut TestAppContext) {
     assert_eq!(fixture.saved_dimming(), []);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_disconnected_display_keeps_its_saved_dimming(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(Settings::default(), cx);
     fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.4, cx));
@@ -939,7 +939,7 @@ fn a_disconnected_display_keeps_its_saved_dimming(cx: &mut TestAppContext) {
     assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.4)]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_end_of_the_app_saves_the_last_dimming(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(Settings::default(), cx);
     fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.4, cx));

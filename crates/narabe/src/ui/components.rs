@@ -1,14 +1,17 @@
 //! Stateless building blocks that several windows use.
 
-use gpui::{
+use gpui_kit::{
     AnyView, App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, Hsla, MouseButton, Pixels,
-    Role, SharedString, Stateful, Toggled, Window, div, prelude::*, px, relative, svg,
+    Role, SharedString, Stateful, Toggled, Window,
+    component::{ActiveTheme as _, Theme},
+    div,
+    prelude::*,
+    px, relative, svg,
 };
 
 use crate::{
     actions::{FocusNextControl, FocusPreviousControl, Minimize, WINDOW_CONTEXT},
     assets::Icon,
-    theme::{ActiveTheme as _, Theme},
 };
 
 /// The version of the app. `script/bundle` passes the version of a published
@@ -36,6 +39,9 @@ pub const SECTION_SIZE: Pixels = px(13.);
 /// The opacity of a control that the user cannot use now.
 pub const DISABLED_OPACITY: f32 = 0.45;
 
+/// The opacity of the shadow below tooltips and messages.
+const SHADOW_OPACITY: f32 = 0.3;
+
 /// Prevents a button from passing the Space key to the key bindings of the
 /// window.
 const BUTTON_CONTEXT: &str = "Button";
@@ -55,7 +61,7 @@ pub fn window_root(theme: &Theme) -> Div {
         .on_action(|_: &FocusNextControl, window, cx| window.focus_next(cx))
         .on_action(|_: &FocusPreviousControl, window, cx| window.focus_prev(cx))
         .size_full()
-        .text_color(theme.text)
+        .text_color(theme.foreground)
         .text_size(TEXT_SIZE)
         .line_height(relative(1.4))
 }
@@ -83,7 +89,7 @@ pub fn section_title(text: impl Into<SharedString>) -> Div {
 pub fn note(text: impl Into<SharedString>, theme: &Theme) -> Div {
     div()
         .text_size(NOTE_SIZE)
-        .text_color(theme.text_muted)
+        .text_color(theme.muted_foreground)
         .child(text.into())
 }
 
@@ -96,7 +102,7 @@ pub fn control(
     label: impl Into<SharedString>,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let focus_ring = theme.focus_ring;
+    let focus_ring = theme.ring;
     let label = label.into();
     div()
         .id(id)
@@ -106,7 +112,7 @@ pub fn control(
         .key_context(BUTTON_CONTEXT)
         .tab_index(0)
         .border_1()
-        .border_color(gpui::transparent_black())
+        .border_color(gpui_kit::transparent_black())
         .focus_visible(move |style| style.border_color(focus_ring))
         // In the title bar, the event would also move the window.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -204,12 +210,12 @@ impl RenderOnce for Button {
         // A disabled button is not the next step of the user.
         let is_inverted = self.is_primary && self.is_enabled;
         let color = if is_inverted {
-            theme.on_accent
+            theme.primary_foreground
         } else {
-            theme.text
+            theme.foreground
         };
-        let (accent, background, hover) = (theme.accent, theme.control, theme.hover);
-        let muted = theme.text_muted;
+        let (accent, background, hover) = (theme.primary, theme.secondary, theme.accent);
+        let muted = theme.muted_foreground;
         let hint = match (self.shows_label, self.hint) {
             (true, hint) => hint,
             (false, None) => Some(self.label.clone()),
@@ -256,7 +262,7 @@ pub fn tabs<T: Copy + PartialEq + 'static>(
     theme: &Theme,
     on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
-    let (selection, hover) = (theme.selection, theme.hover);
+    let (selection, hover) = (theme.background, theme.accent);
     div()
         .id("tabs")
         .role(Role::TabList)
@@ -264,7 +270,7 @@ pub fn tabs<T: Copy + PartialEq + 'static>(
         .flex_none()
         .p(px(2.))
         .rounded(px(8.))
-        .bg(theme.control)
+        .bg(theme.secondary)
         .children(options.iter().map(|&option| {
             let is_selected = option == selected;
             let label = option_label(option);
@@ -277,9 +283,9 @@ pub fn tabs<T: Copy + PartialEq + 'static>(
                 .px_3()
                 .rounded(px(6.))
                 .text_color(if is_selected {
-                    theme.text
+                    theme.foreground
                 } else {
-                    theme.text_muted
+                    theme.muted_foreground
                 })
                 .map(|this| {
                     if is_selected {
@@ -301,10 +307,10 @@ pub fn switch(
     theme: &Theme,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    const TRACK: gpui::Size<Pixels> = gpui::size(px(30.), px(18.));
+    const TRACK: gpui_kit::Size<Pixels> = gpui_kit::size(px(30.), px(18.));
     const KNOB: Pixels = px(14.);
-    let track = if is_on { theme.accent } else { theme.track };
-    let knob = theme.knob;
+    let track = if is_on { theme.primary } else { theme.switch };
+    let knob = theme.slider_thumb;
     control(label, Role::Switch, label, theme)
         .aria_toggled(Toggled::from(is_on))
         .flex()
@@ -361,16 +367,16 @@ impl Render for Tooltip {
 /// Creates a surface that appears above other content.
 pub fn floating(theme: &Theme) -> Div {
     div()
-        .bg(theme.floating)
+        .bg(theme.popover)
         .border_1()
         .border_color(theme.border)
         .rounded(px(7.))
-        .shadow(vec![gpui::BoxShadow {
-            color: theme.shadow,
-            offset: gpui::point(px(0.), px(4.)),
+        .shadow(vec![gpui_kit::BoxShadow {
+            color: gpui_kit::black().opacity(SHADOW_OPACITY),
+            offset: gpui_kit::point(px(0.), px(4.)),
             blur_radius: px(14.),
             spread_radius: px(0.),
             inset: false,
         }])
-        .text_color(theme.text)
+        .text_color(theme.foreground)
 }

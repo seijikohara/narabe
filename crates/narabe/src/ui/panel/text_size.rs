@@ -6,14 +6,14 @@
 
 use std::rc::Rc;
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, Context, Div, Hsla, KeyDownEvent, Pixels, Role, SharedString, TextAlign, TextRun,
-    Toggled, canvas, div, fill, point, prelude::*, px, size,
+    Toggled, canvas, component::Theme, div, fill, point, prelude::*, px, size,
 };
 use narabe_core::{DesktopSize, Display, SizeRange};
 
 use crate::{
-    theme::{Theme, tabular_digits},
+    theme::tabular_digits,
     ui::components::{Button, control, note, section_title},
 };
 
@@ -109,12 +109,16 @@ impl Panel {
         let current = display.placement.mode.size;
         let key = display.key.clone();
         let shown = self.preview.unwrap_or(current);
-        let hover = theme.hover;
+        let hover = theme.accent;
         let steps: Vec<_> = sizes
             .iter()
             .map(|&step| {
                 let is_current = step == current;
-                let color = if is_current { theme.accent } else { theme.text };
+                let color = if is_current {
+                    theme.primary
+                } else {
+                    theme.foreground
+                };
                 let letter = self
                     .real_size(display, step, cx)
                     // A display without a size still shows the proportions.
@@ -169,7 +173,7 @@ impl Panel {
                                 .right_0()
                                 .flex()
                                 .justify_center()
-                                .child(div().size(px(4.)).rounded_full().bg(theme.accent)),
+                                .child(div().size(px(4.)).rounded_full().bg(theme.primary)),
                         )
                     })
             })
@@ -266,10 +270,10 @@ impl Panel {
                     .h(SAMPLE_HEIGHT)
                     .overflow_hidden()
                     .rounded(px(10.))
-                    .bg(theme.raised)
+                    .bg(theme.group_box)
                     .border_1()
                     .border_color(theme.border)
-                    .child(guides(capital, theme.border, theme.text_muted))
+                    .child(guides(capital, theme.border, theme.muted_foreground))
                     .child(
                         div()
                             .absolute()
@@ -282,7 +286,7 @@ impl Panel {
                             .child(baseline_text(
                                 SAMPLE.into(),
                                 font_size,
-                                theme.text,
+                                theme.foreground,
                                 TextAlign::Left,
                             )),
                     )

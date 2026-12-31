@@ -2,12 +2,13 @@
 
 use std::rc::Rc;
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, DispatchPhase, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Role, SharedString, Window, canvas, div, prelude::*, px, relative,
+    MouseUpEvent, Pixels, Role, SharedString, Window, canvas, component::ActiveTheme as _, div,
+    prelude::*, px, relative,
 };
 
-use crate::{theme::ActiveTheme as _, ui::components::control};
+use crate::ui::components::control;
 
 const HEIGHT: Pixels = px(24.);
 const TRACK_HEIGHT: Pixels = px(4.);
@@ -58,13 +59,13 @@ impl RenderOnce for Slider {
         let (value, is_enabled) = (self.value.unwrap_or_default(), self.value.is_some());
         let (step, on_change) = (self.step, self.on_change);
         let on_key = on_change.clone();
-        let fill = theme.text_muted;
+        let fill = theme.muted_foreground;
         let knob = div()
             .absolute()
             .left(relative(value))
             .size(KNOB)
             .rounded_full()
-            .bg(theme.knob)
+            .bg(theme.slider_thumb)
             .border_1()
             .border_color(theme.border)
             .shadow_sm();
@@ -84,7 +85,7 @@ impl RenderOnce for Slider {
                     .w_full()
                     .h(TRACK_HEIGHT)
                     .rounded_full()
-                    .bg(theme.track.opacity(0.35))
+                    .bg(theme.switch.opacity(0.35))
                     .when(is_enabled, |this| {
                         this.child(div().h_full().w(relative(value)).rounded_full().bg(fill))
                     }),
@@ -154,7 +155,7 @@ impl RenderOnce for Slider {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{point, size};
+    use gpui_kit::{point, size};
 
     use super::*;
 

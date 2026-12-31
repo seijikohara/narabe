@@ -9,9 +9,12 @@ mod text_size;
 
 use std::collections::BTreeMap;
 
-use gpui::{
-    App, Context, Div, Entity, FocusHandle, Pixels, Render, Size, Subscription, Window, div,
-    prelude::*, px, size,
+use gpui_kit::{
+    App, Context, Div, Entity, FocusHandle, Pixels, Render, Size, Subscription, Window,
+    component::{ActiveTheme as _, Theme},
+    div,
+    prelude::*,
+    px, size,
 };
 use narabe_core::{Display, DisplayKey};
 use narabe_macos::{BrightnessMethod, ItemPosition};
@@ -24,7 +27,7 @@ use crate::{
     menu_bar,
     popover::{self, fit_to_content},
     settings::Settings,
-    theme::{ActiveTheme as _, Theme, follow_appearance},
+    theme::{follow_appearance, glass},
     ui::{
         components::{Button, divider, icon, note, section_title, window_root},
         identify,
@@ -82,7 +85,7 @@ pub fn open(position: ItemPosition, cx: &mut App) {
 
 /// Closes the panel, for example before a window opens.
 pub fn close(cx: &mut App) {
-    popover::close::<Panel>(cx);
+    popover::close(cx);
 }
 
 impl Panel {
@@ -198,7 +201,7 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .h(px(26.))
-                    .child(icon(symbol, theme.text_muted))
+                    .child(icon(symbol, theme.muted_foreground))
                     .child(section_title(label).flex_1())
                     .children(role),
             )
@@ -246,7 +249,7 @@ impl Panel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon(Icon::Sun, theme.text_muted))
+                    .child(icon(Icon::Sun, theme.muted_foreground))
                     .child(slider)
                     .child(
                         div()
@@ -409,7 +412,7 @@ impl Render for Panel {
             .id("panel")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_close))
-            .bg(theme.glass)
+            .bg(glass(cx))
             .overflow_y_scroll()
             .child(content)
             .children(self.menu.map(|_| Self::menu_backdrop(cx)))

@@ -1,11 +1,12 @@
 //! The field for the size of a display that reports none or a wrong one.
 
-use gpui::{Context, Div, Entity, Focusable as _, KeyDownEvent, Window, div, prelude::*};
+use gpui_kit::{
+    Context, Div, Entity, Focusable as _, KeyDownEvent, Window, component::Theme, div, prelude::*,
+};
 use narabe_core::{Diagonal, Display, DisplayKey, LengthUnit};
 
 use crate::{
     settings::Settings,
-    theme::Theme,
     ui::{
         components::{Button, note},
         text_input::TextInput,
@@ -166,7 +167,7 @@ impl Panel {
                 .children(problem.map(|problem| {
                     note(problem, theme)
                         .debug_selector(|| "size problem".to_owned())
-                        .text_color(theme.critical)
+                        .text_color(theme.danger)
                 })),
         )
     }
