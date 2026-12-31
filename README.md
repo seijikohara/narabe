@@ -14,7 +14,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dark.png">
-  <img src="docs/images/panel-light.png" alt="The panel with a drawing of two external displays and a MacBook. Below it are seven text sizes for the left display, a sample text with a height of 2.9 mm, the brightness, three buttons, and the desks Studio and Reading." width="340">
+  <img src="docs/images/panel-light.png" alt="The panel with a drawing of two external displays and a MacBook. Below it are seven text sizes for the left display, a sample text with a height of 2.9 mm, the diagonal of 27.1 inches, the brightness, three buttons, and the desks Studio and Reading." width="340">
 </picture>
 
 </div>
