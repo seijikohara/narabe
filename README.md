@@ -135,9 +135,9 @@ The [user guide](docs/guide.md) explains the panel, the desks, the settings, and
 
 | State | Measurement | Value |
 | --- | --- | --- |
-| In the menu bar | Memory | 22 MB |
+| In the menu bar | Memory | 15 MB |
 | In the menu bar | CPU time in 10 min | 0.01 s |
-| On the disk | Size of the app | 12 MB |
+| On the disk | Size of the app | 20 MB |
 
 While the panel is closed and no question is open, Narabe runs no repeating timer.
 Narabe waits until macOS reports an event, such as a change of the displays or a shortcut.
