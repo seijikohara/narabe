@@ -43,8 +43,9 @@ pub enum Command {
     /// Reads the brightness again. The user can change it with the keyboard. The
     /// thread also searches for the method again if a display did not answer.
     Read,
-    /// Darkens the images again. macOS removes the change of an image when the
-    /// Mac wakes up and when a display connects.
+    /// Reads the color profiles again, and darkens the images again. macOS removes
+    /// the change of an image when the Mac wakes up, when a display connects, and
+    /// when a display gets another color profile.
     Restore,
     Change(DisplayBrightness),
 }
@@ -201,6 +202,13 @@ fn run<D: Dimmer>(
             }
         }
         if has_to_restore {
+            let mut images = controls
+                .values()
+                .filter(|control| control.dimmer.method() == BrightnessMethod::Image);
+            // One call affects the images of all displays.
+            if let Some(control) = images.next() {
+                control.dimmer.reset_images();
+            }
             for (key, control) in &mut controls {
                 if !changes.contains_key(key) {
                     restore(key, &mut control.dimmer);
@@ -278,6 +286,8 @@ mod tests {
         log: Log,
         /// The number of images that the thread restored.
         restorations: Arc<AtomicUsize>,
+        /// The number of values in the log when the thread read the color profiles.
+        resets: Arc<Mutex<Vec<usize>>>,
     }
 
     impl Default for FakeDimmer {
@@ -289,6 +299,7 @@ mod tests {
                 accepts_changes: true,
                 log: Log::default(),
                 restorations: Arc::default(),
+                resets: Arc::default(),
             }
         }
     }
@@ -313,6 +324,11 @@ mod tests {
 
         fn restore_image(&self) {
             self.restorations.fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn reset_images(&self) {
+            let count = self.log.lock().unwrap().len();
+            self.resets.lock().unwrap().push(count);
         }
     }
 
@@ -370,6 +386,33 @@ mod tests {
             let (changes, _) = run_commands(method, true, restore);
             assert_eq!(changes, [0.; 0], "{method:?}");
         }
+    }
+
+    /// Returns when the thread read the color profiles of all displays again, as the
+    /// number of earlier changes, and the changes.
+    fn restore_displays(method: BrightnessMethod) -> (Vec<usize>, Vec<f32>) {
+        let (log, resets) = (Log::default(), Arc::<Mutex<Vec<usize>>>::default());
+        let (sender, _readings) = unbounded();
+        let (commands, receiver) = channel();
+        let worker = Worker::from(commands);
+        worker.connect(fixtures::displays());
+        worker.restore();
+        drop(worker);
+        let connect = |_: &Display| FakeDimmer {
+            method,
+            log: log.clone(),
+            resets: resets.clone(),
+            ..FakeDimmer::default()
+        };
+        run(&connect, &receiver, &sender, SEARCH_INTERVAL);
+        (resets.lock().unwrap().clone(), log.lock().unwrap().clone())
+    }
+
+    #[test]
+    fn all_images_get_their_color_profiles_before_the_first_change() {
+        use BrightnessMethod::{Command, Image};
+        assert_eq!(restore_displays(Image), (vec![0], vec![0.8; 3]));
+        assert_eq!(restore_displays(Command), (vec![], vec![]));
     }
 
     #[test]

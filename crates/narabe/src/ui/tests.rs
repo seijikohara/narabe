@@ -981,6 +981,15 @@ fn each_report_of_macos_darkens_the_images_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_new_color_profile_darkens_the_images_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
+    fixture
+        .desktop
+        .read_with(cx, |desktop, _| desktop.restore_images());
+    assert_eq!(fixture.mac.commands(), [Command::Restore]);
+}
+
+#[gpui::test]
 fn a_wake_up_restores_the_brightness(cx: &mut TestAppContext) {
     let fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
     fixture

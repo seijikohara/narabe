@@ -10,7 +10,8 @@ use std::{
 
 use narabe_core::{Display, DisplayKey, ddc};
 use objc2_core_graphics::{
-    CGDirectDisplayID, CGDisplayRestoreColorSyncSettings, CGError, CGSetDisplayTransferByFormula,
+    CGDirectDisplayID, CGDisplayGammaTableCapacity, CGDisplayRestoreColorSyncSettings, CGError,
+    CGGetDisplayTransferByTable, CGSetDisplayTransferByTable,
 };
 
 use crate::{Error, av_service::AvService, private::function};
@@ -153,6 +154,16 @@ impl BrightnessControl {
     pub fn restore_image(&self) {
         restore_light(&ThisMac, &mut darkened_displays(), &self.key);
     }
+
+    /// Restores the images of all displays that the app darkened, and reads the
+    /// tables of their color profiles again. The displays keep the results of
+    /// [`Self::level`].
+    ///
+    /// Call the function after a change of the displays or of a color profile. Then
+    /// set the brightness of each display with [`BrightnessMethod::Image`] again.
+    pub fn reset_images(&self) {
+        reset_light(&ThisMac, &mut darkened_displays());
+    }
 }
 
 impl Channel {
@@ -250,12 +261,18 @@ impl DisplayServices {
     }
 }
 
+/// The light of the colors red, green, and blue for each value of a pixel, from 0
+/// to 1. The color profile of a display sets the table.
+type Table = [Vec<f32>; 3];
+
 /// The functions of macOS that change the light of an image. The tests replace
 /// them, because a test must not change the displays of the user.
 trait Light {
-    /// Limits the light of each color to a part of the maximum. Returns whether
-    /// macOS accepted the change.
-    fn darken(&self, display: CGDirectDisplayID, light: f32) -> bool;
+    /// Returns the current table of a display. Returns `None` if the display is not
+    /// connected or has no table.
+    fn table(&self, display: CGDirectDisplayID) -> Option<Table>;
+    /// Returns whether macOS accepted the table.
+    fn set_table(&self, display: CGDirectDisplayID, table: &Table) -> bool;
     /// Restores the images of all displays with their current color profiles.
     fn restore_all(&self);
 }
@@ -264,13 +281,46 @@ trait Light {
 struct ThisMac;
 
 impl Light for ThisMac {
-    fn darken(&self, display: CGDirectDisplayID, light: f32) -> bool {
-        const MINIMUM: f32 = 0.;
-        /// The image keeps the relation between its colors.
-        const GAMMA: f32 = 1.;
-        let error = CGSetDisplayTransferByFormula(
-            display, MINIMUM, light, GAMMA, MINIMUM, light, GAMMA, MINIMUM, light, GAMMA,
-        );
+    fn table(&self, display: CGDirectDisplayID) -> Option<Table> {
+        let capacity = CGDisplayGammaTableCapacity(display);
+        let mut table = [(); 3].map(|()| vec![0.; capacity as usize]);
+        let [red, green, blue] = &mut table;
+        let mut count = 0;
+        // SAFETY: Each vector has space for the number of values in the second
+        // argument. All pointers are valid during the call.
+        let error = unsafe {
+            CGGetDisplayTransferByTable(
+                display,
+                capacity,
+                red.as_mut_ptr(),
+                green.as_mut_ptr(),
+                blue.as_mut_ptr(),
+                &raw mut count,
+            )
+        };
+        if error != CGError::Success || count == 0 {
+            return None;
+        }
+        for values in &mut table {
+            values.truncate(count as usize);
+        }
+        Some(table)
+    }
+
+    fn set_table(&self, display: CGDirectDisplayID, table: &Table) -> bool {
+        let [red, green, blue] = table;
+        let count = red.len().min(green.len()).min(blue.len());
+        // SAFETY: Each vector contains at least the number of values in the second
+        // argument. All pointers are valid during the call.
+        let error = unsafe {
+            CGSetDisplayTransferByTable(
+                display,
+                count as u32,
+                red.as_ptr(),
+                green.as_ptr(),
+                blue.as_ptr(),
+            )
+        };
         error == CGError::Success
     }
 
@@ -280,10 +330,35 @@ impl Light for ThisMac {
 }
 
 /// A display whose image the app darkens.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Darkened {
     display: CGDirectDisplayID,
     level: f32,
+    /// The table of the image before the app darkened it.
+    original: Table,
+}
+
+impl Darkened {
+    /// Returns the table with less light. The colors keep their relation, so the
+    /// correction of the color profile stays.
+    fn table(&self) -> Table {
+        let light = value_of(self.level, MINIMUM_LIGHT);
+        self.original
+            .each_ref()
+            .map(|values| values.iter().map(|value| value * light).collect())
+    }
+
+    /// Returns whether `table` is the table that the app set. It must never become
+    /// the original table, because the image would be darker after each reading.
+    fn has_set(&self, table: &Table) -> bool {
+        /// macOS can round the values of a table.
+        const PRECISION: f32 = 0.002;
+        let is_close = |(first, second): (&f32, &f32)| (first - second).abs() < PRECISION;
+        self.table()
+            .iter()
+            .zip(table)
+            .all(|(own, other)| own.len() == other.len() && own.iter().zip(other).all(is_close))
+    }
 }
 
 type DarkenedDisplays = HashMap<DisplayKey, Darkened>;
@@ -313,25 +388,70 @@ fn set_light(
         restore_light(mac, displays, key);
         return true;
     }
-    let is_darkened = mac.darken(display, value_of(level, MINIMUM_LIGHT));
-    if is_darkened {
-        displays.insert(key.clone(), Darkened { display, level });
+    let known = displays.get(key);
+    let original = match known.filter(|darkened| darkened.display == display) {
+        Some(darkened) => Some(darkened.original.clone()),
+        // A display that reconnects can get another identifier and another table.
+        None => original_table(mac, display, known),
+    };
+    let Some(original) = original else {
+        return false;
+    };
+    let darkened = Darkened {
+        display,
+        level,
+        original,
+    };
+    let is_accepted = mac.set_table(display, &darkened.table());
+    if is_accepted {
+        displays.insert(key.clone(), darkened);
     }
-    is_darkened
+    is_accepted
+}
+
+/// Reads the table of an image that the app does not darken now. `known` contains
+/// the last values of the display.
+fn original_table(
+    mac: &impl Light,
+    display: CGDirectDisplayID,
+    known: Option<&Darkened>,
+) -> Option<Table> {
+    let table = mac.table(display)?;
+    let dark = known.filter(|darkened| darkened.has_set(&table));
+    Some(dark.map_or(table, |darkened| darkened.original.clone()))
+}
+
+/// Restores the images of all displays, and reads their original tables again. The
+/// user can have selected another color profile in the meantime.
+///
+/// The displays keep their brightness, and the caller sets it again.
+fn reset_light(mac: &impl Light, displays: &mut DarkenedDisplays) {
+    if displays.is_empty() {
+        return;
+    }
+    mac.restore_all();
+    for darkened in displays.values_mut() {
+        // A disconnected display has no table.
+        if let Some(original) = original_table(mac, darkened.display, Some(darkened)) {
+            darkened.original = original;
+        }
+    }
 }
 
 /// Restores the image of a display that the app darkened.
 ///
-/// macOS can restore only all images together. The function therefore darkens the
-/// other images again. An earlier copy of the image settings is no alternative,
-/// because the user can select another color profile in the meantime.
+/// If macOS rejects the original table, the function restores all images together,
+/// and darkens the other images again.
 fn restore_light(mac: &impl Light, displays: &mut DarkenedDisplays, key: &DisplayKey) {
-    if displays.remove(key).is_none() {
+    let Some(darkened) = displays.remove(key) else {
+        return;
+    };
+    if mac.set_table(darkened.display, &darkened.original) {
         return;
     }
     mac.restore_all();
-    for (key, Darkened { display, level }) in displays {
-        if !mac.darken(*display, value_of(*level, MINIMUM_LIGHT)) {
+    for (key, darkened) in displays {
+        if !mac.set_table(darkened.display, &darkened.table()) {
             log::warn!("Cannot darken the image of {} again", key.0);
         }
     }
@@ -376,26 +496,62 @@ mod tests {
         assert_eq!(control.level(), Ok(1.));
     }
 
-    /// The light of each display. A display without an entry has its original image.
+    /// The tables of the displays, and the tables of their color profiles.
     #[derive(Default)]
     struct FakeMac {
-        lights: RefCell<BTreeMap<CGDirectDisplayID, f32>>,
+        tables: RefCell<BTreeMap<CGDirectDisplayID, Table>>,
+        profiles: RefCell<BTreeMap<CGDirectDisplayID, Table>>,
         restorations: Cell<usize>,
-        rejects_changes: bool,
+        rejects_changes: Cell<bool>,
+        /// Whether the restoration has no effect until the next reading.
+        restores_late: Cell<bool>,
     }
 
     impl Light for FakeMac {
-        fn darken(&self, display: CGDirectDisplayID, light: f32) -> bool {
-            if !self.rejects_changes {
-                self.lights.borrow_mut().insert(display, light);
+        fn table(&self, display: CGDirectDisplayID) -> Option<Table> {
+            self.tables.borrow().get(&display).cloned()
+        }
+
+        fn set_table(&self, display: CGDirectDisplayID, table: &Table) -> bool {
+            let is_accepted =
+                !self.rejects_changes.get() && self.tables.borrow().contains_key(&display);
+            if is_accepted {
+                self.tables.borrow_mut().insert(display, table.clone());
             }
-            !self.rejects_changes
+            is_accepted
         }
 
         fn restore_all(&self) {
-            self.lights.borrow_mut().clear();
+            if !self.restores_late.get() {
+                self.tables.replace(self.profiles.borrow().clone());
+            }
             self.restorations.set(self.restorations.get() + 1);
         }
+    }
+
+    impl FakeMac {
+        /// Returns a Mac with two displays that have different color profiles.
+        fn new() -> Self {
+            let mac = Self::default();
+            mac.set_profile(1, table(1.));
+            mac.set_profile(2, table(0.9));
+            mac
+        }
+
+        /// macOS also replaces the table of the display.
+        fn set_profile(&self, display: CGDirectDisplayID, table: Table) {
+            self.profiles.borrow_mut().insert(display, table.clone());
+            self.tables.borrow_mut().insert(display, table);
+        }
+
+        fn light(&self, display: CGDirectDisplayID) -> [f32; 3] {
+            self.table(display).unwrap().map(|values| values[2])
+        }
+    }
+
+    /// Returns the table of a profile that reduces the blue light.
+    fn table(blue: f32) -> Table {
+        [vec![0., 0.4, 1.], vec![0., 0.5, 1.], vec![0., 0.3, blue]]
     }
 
     fn key(name: &str) -> DisplayKey {
@@ -403,34 +559,129 @@ mod tests {
     }
 
     #[test]
+    fn a_dark_image_keeps_the_correction_of_the_profile() {
+        let mac = FakeMac::new();
+        let mut displays = DarkenedDisplays::new();
+        assert!(set_light(&mac, &mut displays, 2, &key("B"), 0.));
+        let dark = mac.table(2).unwrap();
+        for (dark, original) in dark.iter().flatten().zip(table(0.9).iter().flatten()) {
+            assert!((dark - original * MINIMUM_LIGHT).abs() < 1e-6);
+        }
+        // Each step starts from the original table.
+        for level in [0.5, 0.25, 0.75, 0.5] {
+            assert!(set_light(&mac, &mut displays, 2, &key("B"), level));
+        }
+        let light = value_of(0.5, MINIMUM_LIGHT);
+        assert_eq!(mac.light(2), [light, light, 0.9 * light]);
+        assert!(set_light(&mac, &mut displays, 2, &key("B"), 1.));
+        assert_eq!(mac.table(2), Some(table(0.9)));
+    }
+
+    #[test]
     fn a_restored_image_does_not_change_the_other_images() {
-        let mac = FakeMac::default();
+        let mac = FakeMac::new();
         let mut displays = DarkenedDisplays::new();
         assert!(set_light(&mac, &mut displays, 1, &key("A"), 0.5));
         assert!(set_light(&mac, &mut displays, 2, &key("B"), 0.));
+        let other = mac.table(2);
         assert!(set_light(&mac, &mut displays, 1, &key("A"), 1.));
-        assert_eq!(*mac.lights.borrow(), BTreeMap::from([(2, MINIMUM_LIGHT)]));
+        assert_eq!(mac.table(1), Some(table(1.)));
+        assert_eq!(mac.table(2), other);
+        assert_eq!(mac.restorations.get(), 0);
         assert_eq!(displays.len(), 1);
         assert_eq!(displays[&key("B")].level, 0.);
     }
 
     #[test]
+    fn a_rejected_original_table_restores_all_images() {
+        let mac = FakeMac::new();
+        let mut displays = DarkenedDisplays::new();
+        assert!(set_light(&mac, &mut displays, 1, &key("A"), 0.5));
+        mac.rejects_changes.set(true);
+        assert!(set_light(&mac, &mut displays, 1, &key("A"), 1.));
+        assert_eq!(mac.restorations.get(), 1);
+        assert_eq!(mac.table(1), Some(table(1.)));
+    }
+
+    #[test]
+    fn a_new_profile_replaces_the_original_table() {
+        let mac = FakeMac::new();
+        let mut displays = DarkenedDisplays::new();
+        assert!(set_light(&mac, &mut displays, 1, &key("A"), 0.5));
+        assert!(set_light(&mac, &mut displays, 2, &key("B"), 0.5));
+        mac.set_profile(1, table(0.6));
+        reset_light(&mac, &mut displays);
+        // The caller darkens the images again.
+        assert_eq!(mac.table(2), Some(table(0.9)));
+        assert!(set_light(&mac, &mut displays, 1, &key("A"), 0.5));
+        let light = value_of(0.5, MINIMUM_LIGHT);
+        assert_eq!(mac.light(1), [light, light, 0.6 * light]);
+        assert!(set_light(&mac, &mut displays, 1, &key("A"), 1.));
+        assert_eq!(mac.table(1), Some(table(0.6)));
+    }
+
+    #[test]
+    fn a_dark_table_never_becomes_the_original_table() {
+        let mac = FakeMac::new();
+        let mut displays = DarkenedDisplays::new();
+        assert!(set_light(&mac, &mut displays, 1, &key("A"), 0.5));
+        let dark = mac.table(1);
+        mac.restores_late.set(true);
+        for _ in 0..3 {
+            reset_light(&mac, &mut displays);
+            assert!(set_light(&mac, &mut displays, 1, &key("A"), 0.5));
+            assert_eq!(mac.table(1), dark);
+        }
+        // The same display has another identifier, and macOS kept its table.
+        mac.tables.borrow_mut().insert(7, dark.clone().unwrap());
+        assert!(set_light(&mac, &mut displays, 7, &key("A"), 0.5));
+        assert_eq!(mac.table(7), dark);
+    }
+
+    #[test]
+    fn a_display_that_returns_has_its_own_table() {
+        let mac = FakeMac::new();
+        let mut displays = DarkenedDisplays::new();
+        assert!(set_light(&mac, &mut displays, 1, &key("A"), 0.5));
+        mac.tables.borrow_mut().remove(&1);
+        mac.profiles.borrow_mut().remove(&1);
+        mac.set_profile(9, table(0.6));
+        reset_light(&mac, &mut displays);
+        assert!(set_light(&mac, &mut displays, 9, &key("A"), 0.5));
+        let light = value_of(0.5, MINIMUM_LIGHT);
+        assert_eq!(mac.light(9), [light, light, 0.6 * light]);
+    }
+
+    #[test]
     fn an_original_image_needs_no_restoration() {
-        let mac = FakeMac::default();
+        let mac = FakeMac::new();
         let mut displays = DarkenedDisplays::new();
         assert!(set_light(&mac, &mut displays, 1, &key("A"), 1.));
+        reset_light(&mac, &mut displays);
         assert_eq!(mac.restorations.get(), 0);
     }
 
     #[test]
     fn a_rejected_change_keeps_the_brightness() {
-        let mac = FakeMac {
-            rejects_changes: true,
-            ..FakeMac::default()
-        };
+        let mac = FakeMac::new();
+        mac.rejects_changes.set(true);
         let mut displays = DarkenedDisplays::new();
         assert!(!set_light(&mac, &mut displays, 1, &key("A"), 0.5));
+        // macOS reports no table for an unknown display.
+        assert!(!set_light(&mac, &mut displays, 5, &key("C"), 0.5));
         assert!(displays.is_empty());
+    }
+
+    /// The test only reads the tables. The Mac can have no display.
+    #[test]
+    fn each_connected_display_has_a_complete_table() {
+        for display in crate::displays::online_displays().unwrap() {
+            if let Some(table) = ThisMac.table(display) {
+                let lengths = table.map(|values| values.len());
+                assert!(lengths[0] > 1);
+                assert_eq!(lengths, [lengths[0]; 3]);
+            }
+        }
     }
 
     #[test]

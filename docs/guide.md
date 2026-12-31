@@ -227,10 +227,11 @@ Some displays answer only some seconds after a sleep. Narabe therefore tries the
 It waits at least 5 seconds between two attempts. When the display answers, Narabe ends the dimming by software.
 
 > [!NOTE]
-> The dimming by software replaces the correction of the colors by the color profile.
-> The colors can therefore look different. At 100%, Narabe restores the correction.
+> The dimming by software reduces all colors by the same factor.
+> The correction of the colors by the color profile stays, also after you select another profile.
 
-macOS removes the dimming by software after a sleep or when a display connects. Narabe then applies it again.
+macOS removes the dimming by software after a sleep, when a display connects, or when you select another color profile.
+Narabe then restores the image for a moment, reads the color profile, and applies the dimming again.
 With the other two methods, Narabe sends nothing after a reconnection, because the display keeps its value.
 Narabe does not save the dimming by software when it quits. Only a [desk](#save-an-arrangement-as-a-desk) contains it.
 
@@ -404,7 +405,6 @@ To change the displays without a question, use a desk.
 | A display shows no image after a change | Wait 15 seconds, or press <kbd>Esc</kbd>. The earlier arrangement returns. If it does not return, [quit Narabe](#keep-or-revert-a-change). |
 | **Dimmed by software** appears for an external display | The display does not answer commands. If its own menu has a setting for DDC/CI, turn it on, wait 5 seconds, and open the panel again. |
 | The slider moves, but the brightness stays the same | The display ignores the command. Use the buttons on it. |
-| The colors look different | Narabe [dims the display by software](#change-the-brightness). Set the brightness to 100%. |
 | **Brighter** or **Darker** jumps to an unexpected value | The brightness changed without Narabe. Open the panel, so that Narabe reads the current value. |
 | **Match text sizes** is not available | Point to the button to see [the reason](#match-the-text-sizes) |
 | The texts still have a small difference | macOS offers no closer size for this display |

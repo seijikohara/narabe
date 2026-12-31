@@ -248,11 +248,16 @@ impl Desktop {
         self.worker.read();
     }
 
+    /// Darkens the images again after a display gets another color profile.
+    pub fn restore_images(&self) {
+        self.worker.restore();
+    }
+
     /// Darkens the images again after the Mac wakes up, and checks the connections
     /// to the displays. macOS does not report a change of the displays after each
     /// sleep.
     pub fn wake_up(&self) {
-        self.worker.restore();
+        self.restore_images();
         self.worker.read();
     }
 

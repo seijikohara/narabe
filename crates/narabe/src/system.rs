@@ -33,6 +33,9 @@ pub trait Dimmer {
     fn set_level(&mut self, level: f32) -> Result<(), Error>;
     /// Restores the image that an earlier control of the display darkened.
     fn restore_image(&self);
+    /// Restores the images of all displays, and reads their color profiles again.
+    /// Set the level of each display again after the call.
+    fn reset_images(&self);
 }
 
 /// Registers the shortcuts that work in every app.
@@ -86,6 +89,10 @@ impl Dimmer for BrightnessControl {
 
     fn restore_image(&self) {
         Self::restore_image(self);
+    }
+
+    fn reset_images(&self) {
+        Self::reset_images(self);
     }
 }
 

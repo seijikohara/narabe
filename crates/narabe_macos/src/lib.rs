@@ -19,7 +19,7 @@ mod window;
 pub use arrangement::{Lifetime, arrange, restore_permanent_arrangement};
 pub use brightness::{BrightnessControl, BrightnessMethod};
 pub use defaults::{read_text, write_text};
-pub use displays::{displays, follow_displays, follow_wake_ups};
+pub use displays::{displays, follow_color_profiles, follow_displays, follow_wake_ups};
 pub use error::Error;
 pub use hotkey::{HotKeyError, HotKeys, Shortcut};
 pub use login_item::{
