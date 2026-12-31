@@ -8,7 +8,7 @@ use std::{
 };
 
 use futures_channel::mpsc;
-use gpui::{App, Context, Entity, EventEmitter, Global, Subscription, Task};
+use gpui_kit::{App, Context, Entity, EventEmitter, Global, Subscription, Task};
 use narabe_core::{
     Action, Desk, DesktopSize, Diagonal, Display, DisplayBrightness, DisplayKey, DisplayName,
     Layout, LengthUnit, ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for,

@@ -1,18 +1,20 @@
 //! The number and the name of each display, in its middle.
+//!
+//! The library has no component that appears on several displays.
 
 use std::time::Duration;
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, Context, FontWeight, Global, Pixels, Render, Role, SharedString, Size, Task,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div,
-    point, prelude::*, px, size,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+    component::ActiveTheme as _, div, point, prelude::*, px, size,
 };
 use narabe_macos::NativeWindow;
 
 use crate::{
     desktop::Desktop,
-    theme::{ActiveTheme as _, tabular_digits},
-    ui::components::{SECTION_SIZE, floating, note},
+    theme::{TITLE, tabular_digits},
+    ui::components::{floating, note},
     windows,
 };
 
@@ -78,7 +80,7 @@ fn close_windows(cx: &mut App) {
     }
 }
 
-fn open(display_id: gpui::DisplayId, sign: Sign, cx: &mut App) {
+fn open(display_id: gpui_kit::DisplayId, sign: Sign, cx: &mut App) {
     let available = windows::display_size(Some(display_id), cx);
     let origin = point(
         (available.width - SIZE.width) / 2.,
@@ -116,7 +118,6 @@ fn open(display_id: gpui::DisplayId, sign: Sign, cx: &mut App) {
 
 impl Render for Sign {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         div()
             .id("sign")
             .role(Role::Status)
@@ -124,7 +125,7 @@ impl Render for Sign {
             .size_full()
             .p(MARGIN)
             .child(
-                floating(theme)
+                floating(cx)
                     .size_full()
                     .rounded(px(10.))
                     .flex()
@@ -138,18 +139,18 @@ impl Render for Sign {
                             .text_size(NUMBER_SIZE)
                             .line_height(NUMBER_SIZE)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.accent)
+                            .text_color(cx.theme().primary)
                             .child(self.number.to_string()),
                     )
                     .child(
                         div()
                             .max_w_full()
                             .truncate()
-                            .text_size(SECTION_SIZE)
+                            .text_size(TITLE)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(self.name.clone()),
                     )
-                    .child(note(self.size.clone(), theme)),
+                    .child(note(self.size.clone(), cx)),
             )
     }
 }

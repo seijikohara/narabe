@@ -1,35 +1,29 @@
-//! The lists that open below a button of the panel.
+//! The buttons of the panel that open a list.
 
-use gpui::{
-    Context, Div, Pixels, Role, SharedString, Toggled, anchored, deferred, div, prelude::*, px,
+use std::rc::Rc;
+
+use gpui_kit::{
+    App, Context, Pixels, SharedString, WeakEntity, Window, anchored,
+    component::{
+        ActiveTheme as _,
+        menu::{DropdownMenu as _, PopupMenuItem},
+    },
+    deferred, div, point,
+    prelude::*,
+    px,
 };
 
 use crate::{
-    assets::Icon,
-    theme::{ActiveTheme as _, tabular_digits},
-    ui::components::{Button, CONTROL_HEIGHT, NOTE_SIZE, control, floating, icon, note},
+    theme::{CAPTION, tabular_digits},
+    ui::components::button,
 };
 
 use super::Panel;
 
 /// A longer list scrolls.
 const MAXIMUM_HEIGHT: Pixels = px(280.);
-const MINIMUM_WIDTH: Pixels = px(150.);
-/// The distance to the edges of the panel.
-const MARGIN: Pixels = px(8.);
 
-/// A list of the panel. At most one is open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Menu {
-    /// All sizes of the desktop.
-    Sizes,
-    /// The refresh rates for the current size.
-    RefreshRates,
-    /// The displays whose image the selected display can show.
-    Mirror,
-}
-
-type SelectHandler = Box<dyn Fn(&mut Panel, &mut Context<Panel>)>;
+type SelectHandler = Rc<dyn Fn(&mut Panel, &mut Context<Panel>)>;
 
 /// An entry of a list.
 pub struct MenuItem {
@@ -49,7 +43,7 @@ impl MenuItem {
             label: label.into(),
             note: None,
             is_selected,
-            on_select: Box::new(on_select),
+            on_select: Rc::new(on_select),
         }
     }
 
@@ -60,121 +54,115 @@ impl MenuItem {
     }
 }
 
-impl Panel {
-    /// Creates a button that opens a list.
-    pub(super) fn menu_button(
-        &self,
-        menu: Menu,
-        button: Button,
-        title: Option<&'static str>,
+/// A button that opens a list.
+#[derive(IntoElement)]
+pub struct MenuButton {
+    id: &'static str,
+    label: SharedString,
+    tooltip: &'static str,
+    title: Option<&'static str>,
+    items: Vec<MenuItem>,
+    panel: WeakEntity<Panel>,
+}
+
+impl MenuButton {
+    pub fn new(
+        id: &'static str,
+        label: impl Into<SharedString>,
+        tooltip: &'static str,
         items: Vec<MenuItem>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let button = button
-            .opens_menu(self.menu == Some(menu))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.menu = Some(menu);
-                cx.notify();
-            }));
+        cx: &Context<Panel>,
+    ) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            tooltip,
+            title: None,
+            items,
+            panel: cx.weak_entity(),
+        }
+    }
+
+    /// Adds a title above the entries.
+    pub fn title(mut self, title: &'static str) -> Self {
+        self.title = Some(title);
+        self
+    }
+}
+
+impl RenderOnce for MenuButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let is_open = window.use_keyed_state(self.id, cx, |_, _| false);
+        let (title, items, panel) = (self.title, self.items, self.panel);
+        let has_backdrop = *is_open.read(cx);
+        let backdrop_size = window.viewport_size();
+        let button =
+            button(self.id, self.label)
+                .tooltip(self.tooltip)
+                .outline()
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    let menu = menu.max_h(MAXIMUM_HEIGHT).scrollable(true);
+                    let menu = title.into_iter().fold(menu, |menu, title| {
+                        menu.accessibility_label(title).label(title)
+                    });
+                    items.iter().fold(menu, |menu, item| {
+                        let (on_select, panel) = (item.on_select.clone(), panel.clone());
+                        menu.item(entry(item).checked(item.is_selected).on_click(
+                            move |_, _, cx| {
+                                // The panel exists while the user clicks on it.
+                                let _ = panel.update(cx, |panel, cx| on_select(panel, cx));
+                            },
+                        ))
+                    })
+                })
+                .on_open_change(move |&is_now_open, _, cx| {
+                    is_open.update(cx, |is_open, cx| {
+                        *is_open = is_now_open;
+                        cx.notify();
+                    });
+                });
         div()
-            .relative()
+            .font_features(tabular_digits())
             .child(button)
-            .when(self.menu == Some(menu), |this| {
-                let list = Self::menu_list(title, items, cx);
-                this.child(
-                    div()
-                        .absolute()
-                        .top(CONTROL_HEIGHT + px(4.))
-                        .left_0()
-                        .child(
-                            deferred(anchored().snap_to_window_with_margin(MARGIN).child(list))
-                                // The list is in front of the backdrop.
-                                .with_priority(1),
-                        ),
-                )
+            // The library passes the click that closes the list to the element
+            // below the pointer. The backdrop stops the click.
+            .when(has_backdrop, |this| {
+                this.child(deferred(
+                    anchored().position(point(px(0.), px(0.))).child(
+                        div()
+                            .occlude()
+                            .w(backdrop_size.width)
+                            .h(backdrop_size.height),
+                    ),
+                ))
             })
     }
+}
 
-    fn menu_list(
-        title: Option<&'static str>,
-        items: Vec<MenuItem>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let hover = theme.hover;
-        let rows = items.into_iter().enumerate().map(|(index, item)| {
-            let on_select = item.on_select;
-            control(
-                ("menu-item", index),
-                Role::MenuItemRadio,
-                item.label.clone(),
-                &theme,
-            )
-            .aria_toggled(Toggled::from(item.is_selected))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_1p5()
-            .h(CONTROL_HEIGHT)
-            .pl_1p5()
-            .pr_2p5()
-            .rounded(px(6.))
-            .hover(move |style| style.bg(hover))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.menu = None;
-                this.focus.focus(window, cx);
-                on_select(this, cx);
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .size(px(16.))
-                    .flex_none()
-                    .when(item.is_selected, |this| {
-                        this.child(icon(Icon::Check, theme.text))
-                    }),
-            )
-            .child(div().flex_1().whitespace_nowrap().child(item.label))
-            .children(item.note.map(|text| {
-                div()
-                    .pl_3()
-                    .text_size(NOTE_SIZE)
-                    .text_color(theme.text_muted)
-                    .whitespace_nowrap()
-                    .child(text)
-            }))
-        });
-        floating(&theme)
-            .id("menu")
-            .role(Role::Menu)
-            .occlude()
-            .flex()
-            .flex_col()
-            .min_w(MINIMUM_WIDTH)
-            .max_h(MAXIMUM_HEIGHT)
-            .p_1()
-            .overflow_y_scroll()
-            .font_features(tabular_digits())
-            .children(title.map(|title| note(title, &theme).px_2().py_1()))
-            .children(rows)
-    }
-
-    /// Creates an invisible area behind the list. A click on it closes the list
-    /// and has no other effect.
-    pub(super) fn menu_backdrop(cx: &mut Context<Self>) -> impl IntoElement {
-        let close = cx.listener(|this: &mut Self, _, window, cx| {
-            this.menu = None;
-            this.focus.focus(window, cx);
-            cx.stop_propagation();
-            cx.notify();
-        });
-        deferred(
+fn entry(item: &MenuItem) -> PopupMenuItem {
+    let label = item.label.clone();
+    let Some(note) = item.note else {
+        return PopupMenuItem::new(label);
+    };
+    PopupMenuItem::element({
+        let label = label.clone();
+        move |_, cx| {
             div()
-                .id("menu-backdrop")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .on_any_mouse_down(close),
-        )
-    }
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .whitespace_nowrap()
+                .child(label.clone())
+                .child(
+                    div()
+                        .text_size(CAPTION)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(note),
+                )
+        }
+    })
+    .accessibility_label(label)
 }

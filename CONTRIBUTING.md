@@ -3,7 +3,7 @@
 The document is for Rust developers who want to change Narabe.
 
 - **App:** Narabe is a native macOS app, written in Rust.
-- **User interface:** [GPUI](https://gpui.rs) draws the windows on the GPU.
+- **User interface:** [GPUI](https://gpui.rs) draws the windows on the GPU. The controls and the icons come from [GPUI Kit](https://github.com/longbridge/gpui-kit), which contains GPUI.
 - **Calls to macOS:** Only the crate `narabe_macos` calls macOS directly and contains `unsafe` code.
 
 ## Build from source
@@ -85,6 +85,10 @@ The crate `crates/narabe` contains the app.
 | `brightness.rs` | The thread that talks to the displays about their brightness, and checks each change over the cable |
 | `system.rs` | The interface between the app and `narabe_macos`. The tests replace the interface. |
 | `settings.rs` | The settings and the desks in the user defaults, and the names for the shortcuts of macOS |
+| `theme.rs`, `../assets/theme.json` | The text sizes, the change between the light and the dark colors, and the colors of the components |
+| `assets.rs` | The list of the icons that the executable contains |
+| `windows.rs`, `popover.rs` | The creation of the windows, and the window of the panel |
+| `ui/components.rs` | The building blocks that several windows use |
 | `ui/panel` | The panel below the icon in the menu bar |
 | `ui/preferences.rs` | The pages of the settings |
 | `ui/confirmation.rs`, `ui/identify.rs`, `ui/toast.rs` | The question after a change, the numbers on the displays, and the messages |
@@ -132,15 +136,23 @@ stateDiagram-v2
 - **Way back:** Apply an unconfirmed arrangement with `Desktop::change`, which asks the user. Only an arrangement that the user confirmed before needs no question.
 - **No end without a result:** A trial ends only if the user keeps the arrangement or if no connected display shows an unconfirmed arrangement. A failure of macOS must never end a trial.
 - **Complete permanent arrangements:** Pass each value of each display to macOS, also if the value does not change. A trial has already changed the current values.
+- **Components of GPUI Kit:** Use a component of the library if the library has one for the role. For a component of the app, describe the reason in a comment.
 - **No waiting in the user interface:** The answer of an external display can need several hundred milliseconds. Send each command for the brightness to the thread in `brightness.rs`.
 - **Certain connections only:** A command must never reach another display. `AvService::of` therefore returns no connection if the function cannot confirm the identity of the display.
 - **Private functions with an alternative:** Load a function without a public interface with `private::function`. The app must also work if macOS does not contain the function.
 - **Reason for each `unsafe` block:** Describe in a `SAFETY` comment why the call is correct.
 
+## Components and dependencies
+
+- **Components:** Build the window with the components of [GPUI Kit](https://gpui-kit.com). Create an own element only if GPUI Kit has no component with the function, and describe the reason in a comment.
+- **Versions:** Keep each crate at its latest version. The command `cargo update --dry-run --verbose` lists the crates with a newer version.
+- **Older versions:** If another crate needs an older version, write the reason above the entry in `Cargo.toml`.
+- **Unused crates:** Remove each crate and each feature that the code does not use.
+
 ## Sign the app with your own certificate
 
-By default, `script/bundle` creates an ad hoc signature.
-macOS cannot recognize two builds with an ad hoc signature as the same app.
+By default, `script/bundle` creates an ad hoc signature, so macOS cannot recognize two builds as the same app.
+
 A certificate from your own keychain gives your builds the same identity on your own Mac:
 
 1. Open **Keychain Access**, and select **Keychain Access** > **Certificate Assistant** > **Create a Certificate**.

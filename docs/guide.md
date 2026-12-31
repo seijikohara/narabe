@@ -314,7 +314,8 @@ To apply the desk also when Narabe starts, turn on [**Apply the desk when Narabe
 
 To open the settings, click the button **Settings** at the lower edge of the panel, or press <kbd>⌘,</kbd> while the panel is open.
 
-The window has the pages **General**, **Shortcuts**, and **Desks**. Narabe saves each change immediately.
+The list on the left side of the window contains the pages **General**, **Shortcuts**, and **Desks**.
+Narabe saves each change immediately.
 
 ### General
 
@@ -338,7 +339,7 @@ Bold values are the defaults.
 - **Setting during a question:** While Narabe [asks about a change](#keep-or-revert-a-change), you cannot change **Ask before keeping a change**.
 - **Login items:** While **Start at login** is on, the System Settings list Narabe in the login items. If you remove Narabe from the login items, the setting changes to **Off**.
 - **Start after an update:** macOS asks for another [approval](../README.md#approve-the-app) after each update. Start the app once after an update and approve the app, so that Narabe can start at the next login.
-- **Version:** The page shows the version of Narabe. **Narabe on GitHub** opens the website of the project.
+- **Version:** The lower edge of the window shows the version of Narabe. **Narabe on GitHub** opens the website of the project.
 - **Appearance:** Narabe follows the light or dark appearance of macOS.
 
 ### Shortcuts
@@ -362,16 +363,16 @@ A display with dimming by software needs no reading.
 
 To set a shortcut:
 
-1. Click the field next to the command. The field shows **Press the keys**.
+1. Click the button next to the command. The button shows **Press the keys**.
 2. Press the keys of the shortcut. A shortcut needs <kbd>⌘</kbd>, <kbd>⌃</kbd>, or <kbd>⌥</kbd>. A function key works alone.
 
 | Goal | Action |
 | --- | --- |
-| Remove the shortcut | Press <kbd>⌫</kbd> while the field shows **Press the keys**. |
+| Remove the shortcut | Press <kbd>⌫</kbd> while the button shows **Press the keys**. |
 | Cancel the change | Press <kbd>Esc</kbd>, or select another page, another app, or **Close** in the menu. |
 
 - **Arrow keys:** The arrow keys cannot be a part of a shortcut.
-- **Menus during the recording:** While the field shows **Press the keys**, the menus of Narabe do not react to the keyboard. For example, <kbd>⌘Q</kbd> becomes the shortcut, and Narabe does not quit.
+- **Menus during the recording:** While the button shows **Press the keys**, the menus of Narabe do not react to the keyboard. For example, <kbd>⌘Q</kbd> becomes the shortcut, and Narabe does not quit.
 - **Shortcuts of macOS:** Narabe reads the active shortcuts of macOS when you open the settings, and again when you return to the window.
 
 > [!NOTE]
@@ -384,7 +385,7 @@ The page shows a note in four cases:
 | **macOS uses ….** | The same shortcut is active in the System Settings. Set another shortcut, or change the shortcut of macOS in **System Settings** > **Keyboard** > **Keyboard Shortcuts**. |
 | **… has no shortcut now, because it had ….** | Another command or desk had the shortcut, and lost the shortcut. |
 | **macOS did not report its shortcuts (error …). Narabe cannot find shortcuts that macOS also uses.** | Narabe cannot compare the shortcuts. Compare your shortcut with the list in the System Settings. |
-| **macOS did not report the pressed keys** | The recording did not start. Click the field again. |
+| **macOS did not report the pressed keys** | The recording did not start. Click the button again. |
 
 ### Desks
 
@@ -547,11 +548,17 @@ The keys in the table work in the panel and in the settings:
 | <kbd>Tab</kbd> <kbd>⇧Tab</kbd> | Select the next or the previous control |
 | <kbd>Return</kbd> <kbd>Space</kbd> | Click the selected control |
 | <kbd>⌘,</kbd> | Show the settings |
-| <kbd>⌘W</kbd> <kbd>Esc</kbd> | Cancel the current action, such as a drag or an open list. Without a current action, close the panel or the window. |
+| <kbd>⌘W</kbd> <kbd>Esc</kbd> | Close an open list, or cancel the current action, such as a drag. Without a current action, close the panel or the window. |
 | <kbd>⌘H</kbd> <kbd>⌥⌘H</kbd> | Hide Narabe, or hide all other apps |
 | <kbd>⌘Q</kbd> | Quit Narabe |
 
-In the settings, <kbd>⌘M</kbd> moves the window to the Dock.
+The settings have additional keys:
+
+| Part | Keys | Action |
+| --- | --- | --- |
+| Window | <kbd>⌘M</kbd> | Move the window to the Dock |
+| List of the pages | <kbd>↑</kbd> <kbd>↓</kbd> | Select the next or the previous page in the list |
+| List of the pages | <kbd>Return</kbd> | Show the selected page |
 
 Some keys work only while a part of the panel has the focus:
 
@@ -565,6 +572,11 @@ Some keys work only while a part of the panel has the focus:
 | Row of letters | <kbd>←</kbd> <kbd>→</kbd> | Show a larger or a smaller text in the sample |
 | Row of letters | <kbd>Return</kbd> <kbd>Space</kbd> | Apply the size in the sample |
 | Brightness | <kbd>←</kbd> <kbd>→</kbd> | Change the brightness by one sixteenth |
+| Brightness | <kbd>Page Up</kbd> <kbd>Page Down</kbd> | Change the brightness by 10 percentage points |
 | Brightness | <kbd>Home</kbd> <kbd>End</kbd> | Select 0% or 100% |
+| Open list | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Tab</kbd> <kbd>⇧Tab</kbd> | Select the next or the previous entry |
+| Open list | <kbd>Home</kbd> <kbd>End</kbd> | Select the first or the last entry |
+| Open list | The first characters of an entry | Select the entry |
+| Open list | <kbd>Return</kbd> <kbd>Space</kbd> | Apply the selected entry |
 | Name of a new desk | <kbd>Return</kbd> | Save the desk |
 | Diagonal of a display | <kbd>Return</kbd> | Save the size |

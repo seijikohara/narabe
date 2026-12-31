@@ -3,56 +3,78 @@
 use std::{any::Any, collections::BTreeMap, rc::Rc};
 
 use futures_channel::mpsc::unbounded;
-use gpui::{
-    App, Context, Div, Entity, FocusHandle, Pixels, Render, Role, SharedString, Size, Subscription,
-    Task, Window, div, prelude::*, px, size,
+use gpui_kit::{
+    App, Context, Div, Entity, FocusHandle, FontWeight, Pixels, Render, SharedString, Size,
+    StyleRefinement, Subscription, Task, Window,
+    component::{
+        ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+        group_box::GroupBoxVariant,
+        input::{Input, InputEvent, InputState},
+        setting::{
+            SettingGroup, SettingItem, SettingPage, Settings as SettingsPages, SettingsState,
+        },
+        status_bar::StatusBar,
+        switch::Switch,
+    },
+    div,
+    prelude::*,
+    px, size,
 };
 use narabe_core::Desk;
 use narabe_macos::{Error, KeyPress, LoginItemStatus, Shortcut};
 
+#[cfg(any(test, feature = "fixtures"))]
+use gpui_kit::component::setting::SelectIndex;
+
 use crate::{
     actions::{CloseWindow, OpenWebsite},
-    assets::Icon,
+    assets::IconName,
     desktop::Desktop,
     login_item::{self, LoginItem, MainApp},
     menu_bar,
     settings::{Command, Settings, ShortcutTarget, change, standard_use},
-    theme::{ActiveTheme as _, Theme, follow_appearance},
+    theme::{BODY, TITLE, follow_appearance},
     ui::{
-        components::{
-            BUILD, Button, CONTROL_HEIGHT, DISABLED_OPACITY, VERSION, control, divider, note,
-            section_title, switch, tabs, tooltip, window_root,
-        },
+        components::{BUILD, VERSION, button, control_text, icon_button, note, window_root},
         confirmation::ANSWER_FIRST,
-        text_input::TextInput,
     },
     windows,
 };
 
-pub const SIZE: Size<Pixels> = size(px(560.), px(480.));
-const PADDING: Pixels = px(24.);
+pub const SIZE: Size<Pixels> = size(px(700.), px(550.));
+const SIDEBAR_WIDTH: Pixels = px(160.);
 /// The width of the field for a shortcut.
 const SHORTCUT_WIDTH: Pixels = px(132.);
 const NAME_WIDTH: Pixels = px(240.);
+/// The opacity of the text of a switch that the user cannot change now.
+const DISABLED_OPACITY: f32 = 0.45;
 /// The name of the setting that starts the app at login.
 pub(super) const LOGIN_ITEM_NAME: &str = "Start at login";
 
-/// A part of the settings.
+/// A page of the settings, in the order of the list on the left side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab {
+pub enum Page {
     General,
     Shortcuts,
     Desks,
 }
 
-impl Tab {
-    const ALL: [Self; 3] = [Self::General, Self::Shortcuts, Self::Desks];
-
+impl Page {
     const fn label(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Shortcuts => "Shortcuts",
             Self::Desks => "Desks",
+        }
+    }
+
+    const fn icon(self) -> IconName {
+        match self {
+            Self::General => IconName::SlidersHorizontal,
+            Self::Shortcuts => IconName::Keyboard,
+            Self::Desks => IconName::Monitor,
         }
     }
 }
@@ -68,7 +90,8 @@ struct Recording {
 /// The view of the settings.
 pub struct Preferences {
     focus: FocusHandle,
-    tab: Tab,
+    /// The selected page.
+    pages: Entity<SettingsState>,
     recording: Option<Recording>,
     /// The reason why the last recording did not start.
     recording_error: Option<SharedString>,
@@ -78,7 +101,7 @@ pub struct Preferences {
     /// The active shortcuts of macOS when the window last read them.
     system_shortcuts: Result<Vec<Shortcut>, Error>,
     /// The fields with the names of the desks.
-    names: BTreeMap<u32, Entity<TextInput>>,
+    names: BTreeMap<u32, Entity<InputState>>,
     /// The desk that the user deletes after another click.
     deleting: Option<u32>,
     pub(super) login_item: Rc<dyn LoginItem>,
@@ -86,7 +109,7 @@ pub struct Preferences {
     pub(super) login_status: LoginItemStatus,
     /// The reason why the last change of the login item failed.
     pub(super) login_error: Option<SharedString>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 7],
 }
 
 /// Shows the window with the settings.
@@ -99,9 +122,9 @@ impl Preferences {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let pages = cx.new(|cx| SettingsState::new(window, cx));
         Self {
             focus,
-            tab: Tab::General,
             recording: None,
             recording_error: None,
             replacement: None,
@@ -112,9 +135,12 @@ impl Preferences {
             login_item: Rc::new(MainApp),
             login_error: None,
             _subscriptions: [
+                cx.observe(&pages, |this, _, cx| this.on_page_change(cx)),
                 follow_appearance(window, cx),
                 cx.observe_global::<Settings>(|_, cx| cx.notify()),
                 cx.observe(&Desktop::shared(cx), |_, _, cx| cx.notify()),
+                // The button and the name of a desk can disappear.
+                cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
                 cx.observe_window_activation(window, |this, window, cx| {
                     if window.is_window_active() {
                         this.update_login_status(cx);
@@ -131,12 +157,22 @@ impl Preferences {
                     }
                 }),
             ],
+            pages,
         }
     }
 
-    pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        let index = SelectIndex {
+            page_ix: page as usize,
+            group_ix: None,
+        };
+        self.pages
+            .update(cx, |pages, cx| pages.set_selected_index(index, cx));
+    }
+
+    fn on_page_change(&mut self, cx: &mut Context<Self>) {
         self.stop_recording(cx);
-        self.tab = tab;
         self.deleting = None;
         self.replacement = None;
         self.recording_error = None;
@@ -266,12 +302,15 @@ impl Preferences {
             }
             let id = desk.id;
             let input = cx.new(|cx| {
-                let mut input = TextInput::new("Name of the desk", "Name", cx);
-                input.set_text(&desk.name, window, cx);
-                input
+                InputState::new(window, cx)
+                    .placeholder("Name")
+                    .default_value(desk.name.clone())
             });
-            cx.observe(&input, move |_, input, cx| {
-                let name = input.read(cx).text().trim().to_owned();
+            cx.subscribe(&input, move |_, input, event, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
+                let name = input.read(cx).value().trim().to_owned();
                 if is_valid_name(&name, id, cx.global::<Settings>()) {
                     change(cx, |settings| {
                         if let Some(desk) = settings.desks.iter_mut().find(|desk| desk.id == id) {
@@ -286,142 +325,152 @@ impl Preferences {
         }
     }
 
-    fn general(&self, settings: &Settings, theme: &Theme, cx: &Context<Self>) -> Div {
+    /// Creates a row with the content of the latest state of the window.
+    fn row(
+        cx: &Context<Self>,
+        render: impl Fn(&Self, &mut Context<Self>) -> Div + 'static,
+    ) -> SettingItem {
         let preferences = cx.weak_entity();
-        let login = switch(
-            LOGIN_ITEM_NAME,
-            self.login_status == LoginItemStatus::On,
-            theme,
-            move |is_enabled, _, cx| {
-                // The window exists while the user clicks on it.
-                let _ = preferences.update(cx, |this, cx| this.change_login_item(is_enabled, cx));
-            },
-        );
-        let login_note = match (&self.login_error, self.login_status) {
-            (Some(error), _) => Some(note(error.clone(), theme).text_color(theme.critical)),
+        SettingItem::render(move |_, _, cx| {
+            div().children(
+                preferences
+                    .update(cx, |this, cx| render(this, cx))
+                    // The window exists while it draws the row.
+                    .ok(),
+            )
+        })
+    }
+
+    fn general_page(cx: &Context<Self>) -> SettingPage {
+        page(Page::General).group(
+            SettingGroup::new()
+                .item(Self::row(cx, Self::login_item_row))
+                .item(Self::row(cx, Self::question_row))
+                .item(Self::row(cx, |_, cx| {
+                    let is_on = cx.global::<Settings>().applies_desk_at_start;
+                    switch_row(
+                        "Apply the desk when Narabe starts",
+                        is_on,
+                        false,
+                        |is_on, cx| {
+                            change(cx, |settings| settings.applies_desk_at_start = is_on);
+                        },
+                    )
+                    .child(note(
+                        "Narabe selects the same desk as when you connect the displays.",
+                        cx,
+                    ))
+                })),
+        )
+    }
+
+    fn login_item_row(&self, cx: &mut Context<Self>) -> Div {
+        let preferences = cx.weak_entity();
+        let is_on = self.login_status == LoginItemStatus::On;
+        let explanation = match (&self.login_error, self.login_status) {
+            (Some(error), _) => Some(note(error.clone(), cx).text_color(cx.theme().danger)),
             (None, LoginItemStatus::Blocked) => Some(note(
                 "macOS blocks the start. Turn the switch on, and allow Narabe in the System \
                  Settings.",
-                theme,
+                cx,
             )),
             (None, LoginItemStatus::Off | LoginItemStatus::On) => None,
         };
+        switch_row(LOGIN_ITEM_NAME, is_on, false, move |is_on, cx| {
+            // The window exists while the user clicks on it.
+            let _ = preferences.update(cx, |this, cx| this.change_login_item(is_on, cx));
+        })
+        .children(explanation)
+    }
+
+    fn question_row(&self, cx: &mut Context<Self>) -> Div {
+        let asks = cx.global::<Settings>().asks_before_keeping;
         // Without the question, a change is permanent. The user must first answer the
         // question about the current one.
         let has_trial = Desktop::shared(cx).read(cx).trial().is_some();
-        let asks = switch(
-            "Ask before keeping a change",
-            settings.asks_before_keeping,
-            theme,
-            move |is_on, _, cx| {
-                if !has_trial {
-                    change(cx, |settings| settings.asks_before_keeping = is_on);
-                }
-            },
-        )
-        .when(has_trial, |this| this.opacity(DISABLED_OPACITY));
-        let asks_note = if has_trial {
+        let explanation = if has_trial {
             ANSWER_FIRST
-        } else if settings.asks_before_keeping {
+        } else if asks {
             "Without an answer, Narabe restores the earlier arrangement after 15 seconds."
         } else {
             "Narabe keeps each change immediately. A display that shows no image stays dark."
         };
-        let applies_desk = switch(
-            "Apply the desk when Narabe starts",
-            settings.applies_desk_at_start,
-            theme,
-            |is_on, _, cx| change(cx, |settings| settings.applies_desk_at_start = is_on),
-        );
-        let applies_desk_note = "Narabe selects the same desk as when you connect the displays.";
-        let version = match BUILD {
-            Some(build) => format!("Narabe {VERSION} ({build})"),
-            None => format!("Narabe {VERSION}"),
-        };
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .gap_4()
-            .child(div().child(login).children(login_note))
-            .child(div().child(asks).child(note(asks_note, theme)))
-            .child(
-                div()
-                    .child(applies_desk)
-                    .child(note(applies_desk_note, theme)),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(note(version, theme))
-                    .child(
-                        Button::new("website", "Narabe on GitHub").on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(OpenWebsite), cx);
-                        }),
-                    ),
-            )
+        switch_row(
+            "Ask before keeping a change",
+            asks,
+            has_trial,
+            |is_on, cx| {
+                change(cx, |settings| settings.asks_before_keeping = is_on);
+            },
+        )
+        .child(note(explanation, cx))
     }
 
-    fn shortcuts(&self, settings: &Settings, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let commands: Vec<_> = Command::ALL
-            .into_iter()
-            .map(|command| {
-                let shortcut = settings.shortcuts.get(&command);
+    fn shortcuts_page(settings: &Settings, cx: &Context<Self>) -> SettingPage {
+        let commands = Command::ALL.map(|command| {
+            Self::row(cx, move |this, cx| {
+                let shortcut = cx.global::<Settings>().shortcuts.get(&command).cloned();
                 let target = ShortcutTarget::Command(command);
-                self.shortcut_row(target, command.label().into(), shortcut, theme, cx)
+                this.shortcut_row(target, command.label().into(), shortcut.as_deref(), cx)
             })
-            .collect();
-        let desks: Vec<_> = settings
-            .desks
-            .iter()
-            .map(|desk| {
-                let (target, name) = (ShortcutTarget::Desk(desk.id), desk.name.clone());
-                self.shortcut_row(target, name.into(), desk.shortcut.as_ref(), theme, cx)
-            })
-            .collect();
+        });
+        let desks = SettingGroup::new().title("Desks");
+        let desks = if settings.desks.is_empty() {
+            desks.item(Self::row(cx, |_, cx| {
+                note(
+                    "Save an arrangement as a desk in the panel. Its shortcut appears here.",
+                    cx,
+                )
+            }))
+        } else {
+            desks.items(settings.desks.iter().map(|desk| {
+                let (id, name) = (desk.id, SharedString::from(desk.name.clone()));
+                let shortcut = desk.shortcut.clone();
+                Self::row(cx, move |this, cx| {
+                    let target = ShortcutTarget::Desk(id);
+                    this.shortcut_row(target, name.clone(), shortcut.as_deref(), cx)
+                })
+            }))
+        };
+        page(Page::Shortcuts)
+            .group(SettingGroup::new().item(Self::row(cx, Self::shortcut_help)))
+            .group(SettingGroup::new().title("Commands").items(commands))
+            .group(desks)
+    }
+
+    /// Explains the recording, and shows the errors that affect all shortcuts.
+    fn shortcut_help(&self, cx: &mut Context<Self>) -> Div {
+        let danger = cx.theme().danger;
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .child(section_title("Commands"))
-            .children(commands)
-            .child(section_title("Desks").pt_4())
-            .when(desks.is_empty(), |this| {
-                this.child(note(
-                    "Save an arrangement as a desk in the panel. Its shortcut appears here.",
-                    theme,
-                ))
-            })
-            .children(desks)
-            .child(
-                note(
-                    "Click a shortcut, and press the new keys. Delete removes it. Esc cancels.",
-                    theme,
-                )
-                .pt_4(),
-            )
+            .child(note(
+                "Click a shortcut, and press the new keys. Delete removes it. Esc cancels.",
+                cx,
+            ))
             .children(self.recording_error.clone().map(|error| {
-                note(error, theme)
+                note(error, cx)
                     .debug_selector(|| "recording error".to_owned())
-                    .text_color(theme.critical)
+                    .text_color(danger)
             }))
             .children(self.system_shortcuts.as_ref().err().map(|error| {
                 let text = format!("{error}. Narabe cannot find shortcuts that macOS also uses.");
-                note(text, theme)
+                note(text, cx)
                     .debug_selector(|| "unknown shortcuts".to_owned())
-                    .text_color(theme.critical)
+                    .text_color(danger)
             }))
     }
 
+    /// Creates a row with a button that records a shortcut.
+    ///
+    /// The library shows shortcuts but does not record them, so the window reads
+    /// the keys.
     fn shortcut_row(
         &self,
         target: ShortcutTarget,
         label: SharedString,
-        shortcut: Option<&String>,
-        theme: &Theme,
+        shortcut: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Div {
         let mut recording = self.recording.iter();
@@ -441,84 +490,66 @@ impl Preferences {
             .as_ref()
             .filter(|(other, _)| *other == target)
             .map(|(_, text)| text.clone());
-        let hover = theme.hover;
         let id = match target {
             ShortcutTarget::Command(command) => ("command", command as usize),
             ShortcutTarget::Desk(id) => ("desk", id as usize),
         };
-        let field = control(id, Role::Button, format!("Shortcut for {label}"), theme)
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
+        let theme = cx.theme();
+        let (danger, muted) = (theme.danger, theme.muted_foreground);
+        let field = Button::new(id)
+            .outline()
+            .small()
             .w(SHORTCUT_WIDTH)
-            .h(CONTROL_HEIGHT)
-            .rounded(px(6.))
-            .bg(theme.control)
-            .when(!has_value, |this| this.text_color(theme.text_muted))
-            .hover(move |style| style.bg(hover))
-            .when(is_recording, |this| this.border_color(theme.focus_ring))
-            .tooltip(tooltip("Click, and press the new keys"))
-            .on_click(cx.listener(move |this, _, window, cx| this.record(target, window, cx)))
-            .child(text);
+            .selected(is_recording)
+            .accessibility_label(format!("Shortcut for {label}"))
+            .tooltip("Click, and press the new keys")
+            .child(control_text(text).when(!has_value, |this| this.text_color(muted)))
+            .on_click(cx.listener(move |this, _, window, cx| this.record(target, window, cx)));
         div()
             .flex()
             .flex_col()
+            .gap_1()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
                     .gap_4()
-                    .min_h(px(32.))
                     .child(div().min_w_0().truncate().child(label))
                     .child(field),
             )
             .children(conflict.map(|text| {
-                note(text, theme)
+                note(text, cx)
                     .debug_selector(|| "conflict".to_owned())
-                    .text_color(theme.critical)
+                    .text_color(danger)
             }))
-            .children(replacement.map(|text| note(text, theme)))
+            .children(replacement.map(|text| note(text, cx)))
     }
 
-    fn desks(&self, settings: &Settings, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn desks_page(settings: &Settings, cx: &Context<Self>) -> SettingPage {
         if settings.desks.is_empty() {
-            return div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(section_title("No desks yet"))
-                .child(note(
-                    "Arrange your displays in the panel, and select Save as desk. Narabe restores \
-                     the desk when you connect the same displays again.",
-                    theme,
-                ));
+            return page(Page::Desks)
+                .group(SettingGroup::new().item(Self::row(cx, |_, _| div().child(no_desks()))));
         }
-        let last = settings.desks.len() - 1;
-        let rows: Vec<_> = settings
-            .desks
-            .iter()
-            .enumerate()
-            .map(|(index, desk)| {
-                self.desk_row(desk, settings, theme, cx)
-                    .when(index < last, |this| this.child(divider(theme).mt_4()))
-            })
-            .collect();
-        div().flex().flex_col().gap_4().children(rows)
+        page(Page::Desks).groups(settings.desks.iter().map(|desk| {
+            let id = desk.id;
+            let row = Self::row(cx, move |this, cx| {
+                let settings = cx.global::<Settings>().clone();
+                let desk = settings.desks.iter().find(|desk| desk.id == id);
+                div().children(desk.map(|desk| this.desk_row(desk, &settings, cx)))
+            });
+            // The keyboard focus stays in the row when another desk disappears.
+            SettingGroup::new()
+                .variant(GroupBoxVariant::Outline)
+                .item(row.id(("desk", id as usize)))
+        }))
     }
 
-    fn desk_row(
-        &self,
-        desk: &Desk,
-        settings: &Settings,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn desk_row(&self, desk: &Desk, settings: &Settings, cx: &mut Context<Self>) -> Div {
         let id = desk.id;
         let input = self.names.get(&id);
         let is_name_valid =
-            input.is_none_or(|input| is_valid_name(input.read(cx).text().trim(), id, settings));
+            input.is_none_or(|input| is_valid_name(input.read(cx).value().trim(), id, settings));
         let displays: Vec<_> = desk
             .layout
             .placements
@@ -531,52 +562,54 @@ impl Preferences {
             })
             .collect();
         let is_deleting = self.deleting == Some(id);
-        let delete = Button::icon_only(("delete", id as usize), "Delete desk", Icon::Trash)
+        let delete = icon_button(("delete", id as usize), IconName::Trash, "Delete desk")
+            .tooltip("Delete desk")
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.deleting = Some(id);
                 cx.notify();
             }));
-        let cancel = Button::new(("cancel", id as usize), "Cancel").on_click(cx.listener(
-            |this, _, _, cx| {
+        let cancel = button(("cancel", id as usize), "Cancel")
+            .outline()
+            .on_click(cx.listener(|this, _, _, cx| {
                 this.deleting = None;
                 cx.notify();
-            },
-        ));
-        let confirm = Button::new(("confirm", id as usize), "Delete")
-            .primary()
+            }));
+        let confirm = button(("confirm", id as usize), "Delete")
+            .danger()
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(id) = this.deleting.take() {
                     change(cx, |settings| settings.desks.retain(|desk| desk.id != id));
                 }
             }));
-        let automatic = switch(
+        let automatic = switch_row(
             "Apply when these displays are connected",
             desk.is_automatic,
-            theme,
-            move |is_on, _, cx| {
+            false,
+            move |is_on, cx| {
                 change(cx, |settings| {
                     if let Some(desk) = settings.desks.iter_mut().find(|desk| desk.id == id) {
                         desk.is_automatic = is_on;
                     }
                 });
             },
-        )
-        // Each desk has a switch with the same name.
-        .id(("automatic", id as usize));
+        );
+        let danger = cx.theme().danger;
         div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_2()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().w(NAME_WIDTH).children(input.cloned()))
+                    .child(div().w(NAME_WIDTH).children(
+                        input.map(|input| Input::new(input).small().aria_label("Name of the desk")),
+                    ))
                     .child(div().flex_1())
                     .map(|this| {
                         if is_deleting {
-                            this.child(note("Delete this desk?", theme))
+                            this.child(note("Delete this desk?", cx))
                                 .child(cancel)
                                 .child(confirm)
                         } else {
@@ -585,13 +618,79 @@ impl Preferences {
                     }),
             )
             .when(!is_name_valid, |this| {
-                this.child(
-                    note("Enter a name that no other desk has.", theme).text_color(theme.critical),
-                )
+                this.child(note("Enter a name that no other desk has.", cx).text_color(danger))
             })
-            .child(note(displays.join(", "), theme).py_1())
+            .child(note(displays.join(", "), cx))
             .child(automatic)
     }
+}
+
+/// Creates a page without the button that resets it.
+fn page(page: Page) -> SettingPage {
+    SettingPage::new(page.label())
+        .icon(Icon::new(page.icon()))
+        .resettable(false)
+        .header_style(
+            &StyleRefinement::default()
+                .text_size(TITLE)
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+}
+
+/// Creates a row with a switch. A click on the text also changes the switch.
+///
+/// The switch rows of the library react only to clicks on the switch.
+fn switch_row(
+    label: &'static str,
+    is_on: bool,
+    is_disabled: bool,
+    on_change: impl Fn(bool, &mut App) + Clone + 'static,
+) -> Div {
+    let on_click = on_change.clone();
+    // The text and the switch are neighbors, because a click on the switch also
+    // reaches the elements around it.
+    let text = div()
+        .id(label)
+        .flex_1()
+        .min_w_0()
+        .pr_4()
+        .map(|this| {
+            if is_disabled {
+                this.opacity(DISABLED_OPACITY)
+            } else {
+                this.on_click(move |_, _, cx| on_click(!is_on, cx))
+            }
+        })
+        .child(label);
+    let switch = Switch::new("switch")
+        .small()
+        .flex_none()
+        .accessibility_label(label)
+        .checked(is_on)
+        .disabled(is_disabled)
+        .on_change(move |is_on, _, cx| on_change(*is_on, cx));
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(div().flex().items_center().child(text).child(switch))
+}
+
+/// Explains how the user creates the first desk.
+fn no_desks() -> Empty {
+    Empty::new().header(
+        EmptyHeader::new()
+            .media(
+                EmptyMedia::new()
+                    .with_variant(EmptyMediaVariant::Icon)
+                    .child(Icon::new(Page::Desks.icon())),
+            )
+            .title(EmptyTitle::new().text_size(TITLE).child("No desks yet"))
+            .description(EmptyDescription::new().text_size(BODY).child(
+                "Arrange your displays in the panel, and select Save as desk. Narabe restores \
+                 the desk when you connect the same displays again.",
+            )),
+    )
 }
 
 fn is_valid_name(name: &str, id: u32, settings: &Settings) -> bool {
@@ -600,45 +699,36 @@ fn is_valid_name(name: &str, id: u32, settings: &Settings) -> bool {
 
 impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let settings = cx.global::<Settings>().clone();
         self.update_names(&settings.desks, window, cx);
-        let content = match self.tab {
-            Tab::General => self.general(&settings, &theme, cx),
-            Tab::Shortcuts => self.shortcuts(&settings, &theme, cx),
-            Tab::Desks => self.desks(&settings, &theme, cx),
+        let version = match BUILD {
+            Some(build) => format!("Narabe {VERSION} ({build})"),
+            None => format!("Narabe {VERSION}"),
         };
-        let preferences = cx.weak_entity();
-        let tabs = tabs(
-            &Tab::ALL,
-            self.tab,
-            Tab::label,
-            &theme,
-            move |tab, _, cx| {
-                // The window exists while the user clicks on it.
-                let _ = preferences.update(cx, |this, cx| this.show_tab(tab, cx));
-            },
-        );
-        window_root(&theme)
-            .bg(theme.panel)
+        let website = button("website", "Narabe on GitHub")
+            .outline()
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(OpenWebsite), cx);
+            });
+        let pages = SettingsPages::new("settings")
+            .state(&self.pages)
+            .searchable(false)
+            .sidebar_width(SIDEBAR_WIDTH)
+            .page(Self::general_page(cx))
+            .page(Self::shortcuts_page(&settings, cx))
+            .page(Self::desks_page(&settings, cx));
+        window_root(cx)
+            .bg(cx.theme().background)
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_close))
             .flex()
             .flex_col()
-            .child(div().flex().flex_none().justify_center().py_4().child(tabs))
+            .child(div().flex_1().min_h_0().child(pages))
             .child(
-                div()
-                    .id(self.tab.label())
-                    .role(Role::TabPanel)
-                    .aria_label(self.tab.label())
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(PADDING)
-                    .pb(PADDING)
-                    .child(content),
+                StatusBar::new()
+                    .flex_none()
+                    .left(note(version, cx))
+                    .right(website),
             )
     }
 }
