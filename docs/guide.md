@@ -427,7 +427,7 @@ To change the displays without a question, use a desk.
 | **Reading the brightness…** | Wait until the display answers |
 | **The display does not report its brightness. Use the buttons on it.** | The display does not answer any more. Open the panel again, or use the buttons on the display. |
 | **The display rejected the change. Use the buttons on it.** | The display did not accept the brightness. Try again, or use the buttons on the display. |
-| **The display ignored the change. Use the buttons on it.** | The display has another brightness than the slider one second after the change. If the menu of the display has an automatic brightness, turn it off. |
+| **The display ignored the change. Use the buttons on it.** | The display has another brightness than the slider one second after the change. Use the buttons on the display. |
 | **Another desk has this name. Enter another one.** | Each desk needs its own name |
 | **First, keep or revert the new arrangement** | Narabe [asks about a change](#keep-or-revert-a-change). Click **Keep** or **Revert** in the question. |
 

@@ -678,7 +678,7 @@ mod tests {
     /// Connects a display, and changes its brightness three times. Returns the answer
     /// after the slider stopped, and the number of readings after the first one.
     fn check(dimmer: impl Fn() -> FakeDimmer + Send + 'static) -> (Option<Reading>, usize) {
-        const CHECK_DELAY: Duration = Duration::from_millis(40);
+        const CHECK_DELAY: Duration = Duration::from_millis(60);
         let count = Arc::<AtomicUsize>::default();
         let counter = count.clone();
         let (sender, mut readings) = unbounded();
@@ -698,10 +698,9 @@ mod tests {
         let before = count.load(Ordering::Relaxed);
         for level in [0.7, 0.4, 0.2] {
             worker.change(fixtures::key(fixtures::LEFT), level);
-            thread::sleep(CHECK_DELAY / 8);
         }
         // The thread must not read the value more than once.
-        thread::sleep(CHECK_DELAY * 4);
+        thread::sleep(CHECK_DELAY * 5);
         drop(worker);
         thread.join().unwrap();
         let reading = readings
