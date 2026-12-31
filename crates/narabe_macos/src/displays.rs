@@ -8,7 +8,8 @@ use narabe_core::{
 };
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
-    NSScreen, NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
+    NSScreen, NSScreenColorSpaceDidChangeNotification, NSWorkspace, NSWorkspaceDidWakeNotification,
+    NSWorkspaceScreensDidWakeNotification,
 };
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFUUID, CGSize};
 use objc2_core_graphics::{
@@ -18,7 +19,8 @@ use objc2_core_graphics::{
     CGMainDisplayID, kCGDisplayShowDuplicateLowResolutionModes, kCGNullDirectDisplay,
 };
 use objc2_foundation::{
-    NSNotification, NSOperationQueue, NSRunLoop, NSRunLoopCommonModes, NSTimer,
+    NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue, NSRunLoop,
+    NSRunLoopCommonModes, NSTimer,
 };
 use objc2_io_kit::kDisplayModeNativeFlag;
 
@@ -292,12 +294,6 @@ pub fn follow_displays(on_change: impl Fn() + 'static) {
 ///
 /// Call the function once, on the main thread.
 pub fn follow_wake_ups(on_wake_up: impl Fn() + 'static) {
-    if MainThreadMarker::new().is_none() {
-        log::error!("Only the main thread can follow the wake-ups");
-        return;
-    }
-    let follower = Follower::new(on_wake_up);
-    let wait = RcBlock::new(move |_: NonNull<NSNotification>| follower.wait());
     let center = NSWorkspace::sharedWorkspace().notificationCenter();
     // SAFETY: The values are constants of AppKit.
     let names = unsafe {
@@ -306,7 +302,33 @@ pub fn follow_wake_ups(on_wake_up: impl Fn() + 'static) {
             NSWorkspaceScreensDidWakeNotification,
         ]
     };
-    for name in names {
+    follow_notifications(&center, &names, on_wake_up);
+}
+
+/// Calls the function on the main thread after a display gets another color profile.
+/// [`follow_displays`] does not report the change of a profile.
+///
+/// Call the function once, on the main thread.
+pub fn follow_color_profiles(on_change: impl Fn() + 'static) {
+    // SAFETY: The value is a constant of AppKit.
+    let name = unsafe { NSScreenColorSpaceDidChangeNotification };
+    follow_notifications(&NSNotificationCenter::defaultCenter(), &[name], on_change);
+}
+
+/// Calls the function on the main thread after the last one of several
+/// notifications.
+fn follow_notifications(
+    center: &NSNotificationCenter,
+    names: &[&NSNotificationName],
+    on_change: impl Fn() + 'static,
+) {
+    if MainThreadMarker::new().is_none() {
+        log::error!("Only the main thread can follow the notifications of macOS");
+        return;
+    }
+    let follower = Follower::new(on_change);
+    let wait = RcBlock::new(move |_: NonNull<NSNotification>| follower.wait());
+    for &name in names {
         // SAFETY: The main queue calls the block on the main thread, which owns the
         // follower.
         let observer = unsafe {

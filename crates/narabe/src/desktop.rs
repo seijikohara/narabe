@@ -1,23 +1,24 @@
 //! The state of the app: the displays, their brightness, and the last change.
 
 use std::{
-    collections::BTreeMap,
+    any::Any,
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     mem,
     time::{Duration, Instant},
 };
 
 use futures_channel::mpsc;
-use gpui::{App, Context, Entity, EventEmitter, Global, Task};
+use gpui::{App, Context, Entity, EventEmitter, Global, Subscription, Task};
 use narabe_core::{
-    Action, Desk, DesktopSize, Display, DisplayBrightness, DisplayKey, DisplayName, Layout,
-    ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for, labels,
-    match_text_sizes,
+    Action, Desk, DesktopSize, Diagonal, Display, DisplayBrightness, DisplayKey, DisplayName,
+    Layout, LengthUnit, ModeKey, Phase, Reconnections, Request, Trial, complete_names, desk_for,
+    labels, match_text_sizes,
 };
-use narabe_macos::{BrightnessMethod, Error, Lifetime, pointer_display};
+use narabe_macos::{BrightnessMethod, Error, KeyPress, Lifetime, Shortcut, pointer_display};
 
 use crate::{
-    brightness::{Reading, Worker},
-    settings::{self, Command, Settings},
+    brightness::{LastChange, Reading, Worker},
+    settings::{self, Command, DimmedLevel, Settings},
     system::System,
 };
 
@@ -36,6 +37,14 @@ pub const BRIGHTNESS_STEP: f32 = 1. / 16.;
 /// The smallest difference of the brightness that the user can see.
 const VISIBLE_DIFFERENCE: f32 = 0.02;
 
+/// The time after which the app reads the brightness of a display again before a
+/// step. The user can change it with the keyboard or with the buttons on the display.
+const FRESH_TIME: Duration = Duration::from_secs(2);
+/// The time between the last change of the brightness and the change of the
+/// settings. The app saves each position of a moving slider only for a display that
+/// already has a saved dimming.
+const SAVE_DELAY: Duration = Duration::from_secs(1);
+
 /// The global access to the state.
 struct Shared(Entity<Desktop>);
 
@@ -53,7 +62,7 @@ pub enum Notice {
     /// macOS restored the arrangement before the trial, after it rejected the
     /// attempts of the app.
     Recovered,
-    /// The app applied a desk, because its displays are connected now.
+    /// The app applied a desk after a connection of its displays or after its start.
     Restored(String),
     Failed(String),
 }
@@ -80,12 +89,27 @@ pub struct Desktop {
     brightness_requests: BTreeMap<DisplayKey, BrightnessRequest>,
     /// The number of requests since the start of the app.
     brightness_request_count: u64,
+    /// The time of the last reading or request for each display.
+    known_at: BTreeMap<DisplayKey, Instant>,
+    /// The steps that wait for a reading.
+    waiting_steps: BTreeMap<DisplayKey, Vec<f32>>,
+    /// The displays that need their saved dimming no more, because the app already
+    /// restored it or because the user changed the brightness.
+    dimmed_before: BTreeSet<DisplayKey>,
+    /// Saves the dimming after the last change.
+    saving: Option<Task<()>>,
     trial: Option<Trial>,
+    /// The brightness of a desk that the user has not confirmed yet.
+    trial_brightness: Vec<DisplayBrightness>,
     /// Continues the trial in each second.
     countdown: Option<Task<()>>,
     reconnections: Reconnections,
     /// Whether other displays connected and the app has not arranged them yet.
     has_new_displays: bool,
+    /// Whether macOS has not reported the displays since the start of the app. An
+    /// empty list is a report.
+    waits_for_first_reading: bool,
+    _quit: Subscription,
 }
 
 impl Desktop {
@@ -105,7 +129,9 @@ impl Desktop {
             }
         })
         .detach();
-        let displays = named_displays(&*system, cx).unwrap_or_else(|error| {
+        let first_reading = named_displays(&*system, cx);
+        let waits_for_first_reading = first_reading.is_err();
+        let displays = first_reading.unwrap_or_else(|error| {
             log::warn!("{error}");
             refresh_later(cx);
             Vec::new()
@@ -120,10 +146,20 @@ impl Desktop {
             brightness: BTreeMap::new(),
             brightness_requests: BTreeMap::new(),
             brightness_request_count: 0,
+            known_at: BTreeMap::new(),
+            waiting_steps: BTreeMap::new(),
+            dimmed_before: BTreeSet::new(),
+            saving: None,
             trial: None,
+            trial_brightness: Vec::new(),
             countdown: None,
             reconnections: Reconnections::default(),
             has_new_displays: false,
+            waits_for_first_reading,
+            _quit: cx.on_app_quit(|this, cx| {
+                this.save_dimming(cx);
+                async {}
+            }),
         }
     }
 
@@ -248,6 +284,22 @@ impl Desktop {
         self.worker.read();
     }
 
+    /// Darkens the images again after macOS reported a change of the displays. If macOS
+    /// rejected the saved dimming of an image, its next reading starts another attempt.
+    pub fn restore_images(&self) {
+        self.worker.restore();
+        if self.brightness.values().any(lacks_dimming) {
+            self.worker.read();
+        }
+    }
+
+    /// Darkens the images again if a display has another color profile. The function
+    /// starts no other attempt for a rejected dimming. Each attempt can cause the next
+    /// report about the profiles.
+    pub fn check_images(&self) {
+        self.worker.check();
+    }
+
     /// Darkens the images again after the Mac wakes up, and checks the connections
     /// to the displays. macOS does not report a change of the displays after each
     /// sleep.
@@ -270,6 +322,45 @@ impl Desktop {
         let mut layout = self.layout();
         layout.set_mode(key, mode);
         self.change(layout, cx);
+    }
+
+    /// Returns the unit for the diagonal of a display.
+    pub fn length_unit(&self) -> LengthUnit {
+        self.system.length_unit()
+    }
+
+    /// Returns the active shortcuts of macOS.
+    pub fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
+        self.system.system_shortcuts()
+    }
+
+    /// Sends the pressed keys to the recording of a shortcut until the returned value
+    /// is dropped.
+    pub fn record_keys(
+        &self,
+        keys: mpsc::UnboundedSender<KeyPress>,
+    ) -> Result<Box<dyn Any>, Error> {
+        self.system.record_keys(keys)
+    }
+
+    /// Replaces the size that a display reports. `None` restores the reported size.
+    pub fn set_diagonal(
+        &mut self,
+        key: &DisplayKey,
+        diagonal: Option<Diagonal>,
+        cx: &mut Context<Self>,
+    ) {
+        settings::change(cx, |settings| match diagonal {
+            Some(diagonal) => {
+                settings.diagonals.insert(key.clone(), diagonal);
+            }
+            None => {
+                settings.diagonals.remove(key);
+            }
+        });
+        if !self.read_displays(cx) {
+            refresh_later(cx);
+        }
     }
 
     /// Makes texts as large on each display as on the reference display.
@@ -310,16 +401,15 @@ impl Desktop {
 
     /// Shows a new arrangement. The user must confirm it, unless the settings
     /// turn the question off.
-    pub fn change(&mut self, layout: Layout, cx: &mut Context<Self>) {
+    ///
+    /// Returns whether the displays have the arrangement now.
+    pub fn change(&mut self, layout: Layout, cx: &mut Context<Self>) -> bool {
         if layout == self.layout() {
-            return;
+            return true;
         }
         if !cx.global::<Settings>().asks_before_keeping {
             // The end of a trial would replace the permanent arrangement.
-            if self.revert(cx) {
-                self.arrange(&layout, Lifetime::Permanent, cx);
-            }
-            return;
+            return self.revert(cx) && self.arrange(&layout, Lifetime::Permanent, cx);
         }
         let is_first = self.trial.is_none();
         if is_first {
@@ -330,7 +420,7 @@ impl Desktop {
         }
         let is_accepted = self.arrange(&layout, Lifetime::UntilQuit, cx);
         let Some(trial) = &mut self.trial else {
-            return;
+            return is_accepted;
         };
         if is_accepted {
             // macOS can need some seconds for the change. The user cannot read the
@@ -346,6 +436,7 @@ impl Desktop {
             self.count_down(cx);
         }
         cx.notify();
+        is_accepted
     }
 
     /// Continues the trial in each second until it ends.
@@ -381,7 +472,9 @@ impl Desktop {
         // values than the app requested.
         if self.arrange(&self.layout(), Lifetime::Permanent, cx) {
             self.has_new_displays = false;
+            let brightness = mem::take(&mut self.trial_brightness);
             self.end_trial(cx);
+            self.set_all_brightness(&brightness, cx);
         } else {
             self.revert(cx);
         }
@@ -472,6 +565,7 @@ impl Desktop {
 
     fn end_trial(&mut self, cx: &mut Context<Self>) {
         self.trial = None;
+        self.trial_brightness.clear();
         cx.emit(Notice::TrialEnded);
         cx.notify();
     }
@@ -498,8 +592,16 @@ impl Desktop {
         result
     }
 
-    /// Changes the brightness of a display.
+    /// Changes the brightness of a display. The value also replaces the brightness
+    /// that waits for the end of the trial.
     pub fn set_brightness(&mut self, key: &DisplayKey, level: f32, cx: &mut Context<Self>) {
+        self.trial_brightness
+            .retain(|brightness| brightness.key != *key);
+        replace_saved_dimming(key, level.clamp(0., 1.), cx);
+        self.request_brightness(key, level, cx);
+    }
+
+    fn request_brightness(&mut self, key: &DisplayKey, level: f32, cx: &mut Context<Self>) {
         let level = level.clamp(0., 1.);
         // A display that connected now has no reading yet. The thread waits for
         // the display and then changes the brightness.
@@ -510,8 +612,58 @@ impl Desktop {
             .insert(key.clone(), BrightnessRequest { level, number });
         if let Some(reading) = self.brightness.get_mut(key) {
             reading.level = Some(level);
+            reading.last_change = LastChange::Accepted;
             cx.notify();
         }
+        self.known_at.insert(key.clone(), now(cx));
+        self.waiting_steps.remove(key);
+        self.dimmed_before.insert(key.clone());
+        self.save_dimming_later(cx);
+    }
+
+    /// Darkens the images that were dark when the app quit. The first reading of a
+    /// display tells whether the app darkens its image.
+    fn restore_dimming(&mut self, cx: &mut Context<Self>) {
+        let images = self.brightness.values();
+        let images = images.filter(|reading| reading.method == BrightnessMethod::Image);
+        let keys: Vec<_> = images.map(|reading| reading.key.clone()).collect();
+        for key in keys {
+            let saved = cx.global::<Settings>().dimming.get(&key).copied();
+            if self.dimmed_before.insert(key.clone())
+                && let Some(level) = saved
+            {
+                // The user did not select the value now. The brightness of a desk
+                // that waits for the end of the trial stays.
+                self.request_brightness(&key, level.into(), cx);
+            }
+        }
+    }
+
+    fn save_dimming_later(&mut self, cx: &mut Context<Self>) {
+        self.saving = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_DELAY).await;
+            // The state exists until the app quits.
+            let _ = this.update(cx, |this, cx| this.save_dimming(cx));
+        }));
+    }
+
+    /// Saves which images of the connected displays are dark. Another method needs
+    /// no saved value, because the display keeps its brightness itself. A dimming that
+    /// macOS rejected keeps its saved value for the next attempt.
+    fn save_dimming(&self, cx: &mut App) {
+        settings::change(cx, |settings| {
+            let readings = self.brightness.values();
+            for reading in readings.filter(|reading| !lacks_dimming(reading)) {
+                let level = reading
+                    .level
+                    .filter(|_| reading.method == BrightnessMethod::Image)
+                    .and_then(DimmedLevel::new);
+                match level {
+                    Some(level) => settings.dimming.insert(reading.key.clone(), level),
+                    None => settings.dimming.remove(&reading.key),
+                };
+            }
+        });
     }
 
     /// Returns the current arrangement as a desk.
@@ -590,14 +742,47 @@ impl Desktop {
         if !self.arrange(&layout, Lifetime::Permanent, cx) {
             return false;
         }
-        for DisplayBrightness { key, level } in &desk.brightness {
+        self.set_all_brightness(&desk.brightness, cx);
+        true
+    }
+
+    fn set_all_brightness(&mut self, brightness: &[DisplayBrightness], cx: &mut Context<Self>) {
+        for DisplayBrightness { key, level } in brightness {
             self.set_brightness(key, *level, cx);
         }
-        true
+    }
+
+    /// Applies the desk of the connected displays after the start of the app, if the
+    /// settings permit it.
+    ///
+    /// The user can have changed the arrangement after they saved the desk. The app
+    /// therefore asks, as after a change in the panel. The brightness waits for the
+    /// answer.
+    pub fn apply_desk_at_start(&mut self, cx: &mut Context<Self>) {
+        let settings = cx.global::<Settings>();
+        if !settings.applies_desk_at_start {
+            return;
+        }
+        let Some(desk) = desk_for(&settings.desks, &self.displays).cloned() else {
+            return;
+        };
+        let layout = desk.layout_for(&self.displays);
+        if !layout.is_some_and(|layout| self.change(layout, cx)) {
+            return;
+        }
+        if self.trial.is_some() {
+            self.trial_brightness = desk.brightness;
+        } else {
+            self.set_all_brightness(&desk.brightness, cx);
+        }
+        cx.emit(Notice::Restored(desk.name));
     }
 
     /// Reads the displays again after macOS reported a change. If other displays
     /// are connected now, the function arranges them.
+    ///
+    /// If macOS did not report the displays at the start of the app, the first report
+    /// continues the start. It is no connection of other displays.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if !self.read_displays(cx) {
             refresh_later(cx);
@@ -609,9 +794,15 @@ impl Desktop {
         if self.connected != before {
             self.worker.connect(self.displays.clone());
         }
-        self.worker.restore();
+        self.restore_images();
         let has_other_displays = !self.connected.keys().eq(before.keys());
+        let is_first_reading = mem::take(&mut self.waits_for_first_reading);
         match &mut self.trial {
+            // The displays were connected before the start of the app.
+            None if is_first_reading => {
+                self.has_new_displays = false;
+                self.apply_desk_at_start(cx);
+            }
             None => self.arrange_new_displays(cx),
             Some(trial) => {
                 if trial.on_report(has_other_displays) {
@@ -689,14 +880,33 @@ impl Desktop {
         for mut reading in readings {
             let request = self.brightness_requests.get(&reading.key);
             match request.filter(|request| request.number > reading.changes) {
-                // The slider must not return to the value before the request.
-                Some(request) => reading.level = reading.level.map(|_| request.level),
+                // The slider must not return to the value before the request. The
+                // answer belongs to an earlier request.
+                Some(request) => {
+                    reading.level = reading.level.map(|_| request.level);
+                    reading.last_change = LastChange::Accepted;
+                }
                 None => {
                     self.brightness_requests.remove(&reading.key);
                 }
             }
+            self.known_at.insert(reading.key.clone(), now(cx));
             self.brightness.insert(reading.key.clone(), reading);
         }
+        self.restore_dimming(cx);
+        // The next reading can start another attempt. An attempt for each rejection
+        // would never end.
+        for reading in self
+            .brightness
+            .values()
+            .filter(|reading| lacks_dimming(reading))
+        {
+            self.dimmed_before.remove(&reading.key);
+        }
+        for (key, steps) in mem::take(&mut self.waiting_steps) {
+            self.apply_steps(&key, &steps, cx);
+        }
+        self.save_dimming_later(cx);
         cx.notify();
     }
 
@@ -723,13 +933,40 @@ impl Desktop {
         }
     }
 
+    /// Changes the brightness by a step. If the last known value is too old, the app
+    /// first reads the current one, and collects the steps until then.
     pub(crate) fn step_brightness(&mut self, key: &DisplayKey, step: f32, cx: &mut Context<Self>) {
+        if let Some(steps) = self.waiting_steps.get_mut(key) {
+            steps.push(step);
+            return;
+        }
+        let known_at = self.known_at.get(key);
+        let is_fresh = known_at.is_some_and(|time| now(cx).duration_since(*time) < FRESH_TIME);
+        // Only the app darkens an image.
+        let is_image = self
+            .brightness(key)
+            .is_some_and(|reading| reading.method == BrightnessMethod::Image);
+        if is_fresh || is_image {
+            self.apply_steps(key, &[step], cx);
+        } else {
+            self.waiting_steps.insert(key.clone(), vec![step]);
+            self.worker.measure();
+        }
+    }
+
+    /// Changes the brightness by several steps with one request. A display that does
+    /// not answer has no brightness, and the steps have no effect.
+    fn apply_steps(&mut self, key: &DisplayKey, steps: &[f32], cx: &mut Context<Self>) {
         let requested = self.brightness_requests.get(key);
         let level = requested
             .map(|request| request.level)
             .or_else(|| self.brightness(key)?.level);
         if let Some(level) = level {
-            self.set_brightness(key, level + step, cx);
+            // Each step ends at the limits, as with separate requests.
+            let level = steps
+                .iter()
+                .fold(level, |level, step| (level + step).clamp(0., 1.));
+            self.set_brightness(key, level, cx);
         }
     }
 
@@ -806,6 +1043,30 @@ impl Desktop {
     }
 }
 
+/// Replaces the saved dimming of a display with the choice of the user. If macOS
+/// rejects the choice, the next attempt must not use the earlier value.
+fn replace_saved_dimming(key: &DisplayKey, level: f32, cx: &mut App) {
+    settings::change(cx, |settings| {
+        if let Entry::Occupied(mut saved) = settings.dimming.entry(key.clone()) {
+            match DimmedLevel::new(level) {
+                Some(level) => {
+                    saved.insert(level);
+                }
+                None => {
+                    saved.remove();
+                }
+            }
+        }
+    });
+}
+
+/// Returns whether macOS rejected the dimming of an image that is not dark.
+fn lacks_dimming(reading: &Reading) -> bool {
+    reading.method == BrightnessMethod::Image
+        && reading.last_change == LastChange::Rejected
+        && reading.level.and_then(DimmedLevel::new).is_none()
+}
+
 fn identifiers(displays: &[Display]) -> BTreeMap<DisplayKey, u32> {
     let displays = displays.iter();
     displays
@@ -828,7 +1089,7 @@ fn refresh_later(cx: &mut Context<Desktop>) {
 }
 
 /// Reads the displays, and remembers their names for the time in which macOS does
-/// not report them.
+/// not report them. A size that the user entered replaces the reported size.
 fn named_displays(system: &dyn System, cx: &mut App) -> Result<Vec<Display>, Error> {
     let mut displays = system.displays()?;
     settings::change(cx, |settings| {
@@ -836,7 +1097,13 @@ fn named_displays(system: &dyn System, cx: &mut App) -> Result<Vec<Display>, Err
         let names = named.map(|display| (display.key.clone(), display.name.clone()));
         settings.model_names.extend(names);
     });
-    complete_names(&mut displays, &cx.global::<Settings>().model_names);
+    let settings = cx.global::<Settings>();
+    complete_names(&mut displays, &settings.model_names);
+    for display in &mut displays {
+        if let Some(diagonal) = settings.diagonals.get(&display.key) {
+            display.set_diagonal(*diagonal);
+        }
+    }
     Ok(displays)
 }
 

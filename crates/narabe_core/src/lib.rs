@@ -7,6 +7,7 @@
 
 pub mod ddc;
 mod desk;
+mod diagonal;
 mod display;
 mod layout;
 mod names;
@@ -16,6 +17,7 @@ mod sizes;
 mod trial;
 
 pub use desk::{Desk, DisplayBrightness, desk_for};
+pub use diagonal::{Diagonal, LengthUnit};
 pub use display::{
     DesktopSize, Display, DisplayKey, Mode, ModeKey, PhysicalSize, Placement, RefreshRate,
 };

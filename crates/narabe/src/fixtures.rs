@@ -2,21 +2,22 @@
 //! documentation.
 
 use std::{
+    any::Any,
     cell::RefCell,
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::mpsc::{Receiver, channel},
 };
 
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Entity};
 use narabe_core::{
-    Desk, DesktopSize, Display, DisplayKey, Layout, Mode, ModeKey, PhysicalSize, Placement, Point,
-    RefreshRate,
+    Desk, DesktopSize, Display, DisplayKey, Layout, LengthUnit, Mode, ModeKey, PhysicalSize,
+    Placement, Point, RefreshRate,
 };
-use narabe_macos::{BrightnessMethod, Error, Lifetime};
+use narabe_macos::{BrightnessMethod, Error, KeyPress, Lifetime, Shortcut};
 
 use crate::{
-    brightness::{Command, Reading, Worker},
+    brightness::{Command, LastChange, Reading, Worker},
     desktop::Desktop,
     settings::{self, Settings},
     system::System,
@@ -48,6 +49,14 @@ pub struct MacState {
     pub restorations: usize,
     /// Whether these calls have an effect.
     pub can_restore: bool,
+    /// The unit in the region of the user.
+    pub length_unit: LengthUnit,
+    /// The active shortcuts from the System Settings.
+    pub system_shortcuts: Result<Vec<Shortcut>, Error>,
+    /// Whether macOS reports the pressed keys.
+    pub can_record: bool,
+    /// The current recording of the keys.
+    recording: Weak<UnboundedSender<KeyPress>>,
 }
 
 /// A handle to the fake Mac. All copies share one state.
@@ -102,6 +111,24 @@ impl System for FakeMac {
             state.apply(&permanent);
         }
     }
+
+    fn length_unit(&self) -> LengthUnit {
+        self.state.borrow().length_unit
+    }
+
+    fn system_shortcuts(&self) -> Result<Vec<Shortcut>, Error> {
+        self.state.borrow().system_shortcuts.clone()
+    }
+
+    fn record_keys(&self, keys: UnboundedSender<KeyPress>) -> Result<Box<dyn Any>, Error> {
+        let mut state = self.state.borrow_mut();
+        if !state.can_record {
+            return Err(Error::KeyMonitor);
+        }
+        let recording = Rc::new(keys);
+        state.recording = Rc::downgrade(&recording);
+        Ok(Box::new(recording))
+    }
 }
 
 impl MacState {
@@ -134,6 +161,10 @@ impl FakeMac {
                 adjustment: None,
                 restorations: 0,
                 can_restore: true,
+                length_unit: LengthUnit::Inches,
+                system_shortcuts: Ok(Vec::new()),
+                can_record: true,
+                recording: Weak::new(),
             })),
             commands: Rc::default(),
         }
@@ -149,6 +180,12 @@ impl FakeMac {
         let desktop = cx.new(|cx| Desktop::new(system, Worker::from(commands), readings, cx));
         Desktop::share(desktop.clone(), cx);
         (desktop, sender)
+    }
+
+    /// Presses a key. Returns whether a recording gets it, and not the menus.
+    pub fn press(&self, press: KeyPress) -> bool {
+        let recording = self.state.borrow().recording.upgrade();
+        recording.is_some_and(|keys| keys.unbounded_send(press).is_ok())
     }
 
     /// Returns the commands for the thread since the last call.
@@ -266,7 +303,7 @@ pub fn readings() -> Vec<Reading> {
         key: key(name),
         method,
         level: Some(level),
-        accepts_changes: true,
+        last_change: LastChange::Accepted,
         // The reading is newer than each request.
         changes: u64::MAX,
     };

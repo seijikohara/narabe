@@ -57,7 +57,7 @@ impl Display {
     }
 
     /// Returns the width of the panel divided by its height.
-    fn panel_aspect_ratio(&self) -> Option<f64> {
+    pub(crate) fn panel_aspect_ratio(&self) -> Option<f64> {
         self.modes
             .iter()
             .filter(|mode| mode.is_native)

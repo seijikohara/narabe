@@ -7,7 +7,7 @@ use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
 };
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags};
 use objc2_core_graphics::CGEvent;
 
 /// The keys that a shortcut can contain, with the key code of macOS and the
@@ -112,30 +112,26 @@ pub enum HotKeyError {
 }
 
 impl Shortcut {
-    /// Returns the shortcut of the event that AppKit currently handles, or
-    /// `None` if the event is not a usable key press.
+    /// Returns the shortcut of a pressed key, or `None` if the keys are not usable.
     ///
     /// A shortcut needs the command, the control, or the option key. Function
     /// keys work alone.
-    pub fn from_current_event() -> Option<Self> {
-        let application = NSApplication::sharedApplication(MainThreadMarker::new()?);
-        let event = application.currentEvent()?;
-        if event.r#type() != NSEventType::KeyDown {
-            return None;
-        }
-        Self::new(event.keyCode(), event.modifierFlags())
-    }
-
-    fn new(key_code: u16, flags: NSEventModifierFlags) -> Option<Self> {
-        let &(_, code, label) = KEYS.iter().find(|(known, ..)| *known == key_code)?;
+    pub(crate) fn new(key_code: u16, flags: NSEventModifierFlags) -> Option<Self> {
+        let &(_, code, _) = KEYS.iter().find(|(known, ..)| *known == key_code)?;
         let modifiers = MODIFIERS
             .iter()
             .filter(|(.., flag)| flags.contains(*flag))
             .fold(Modifiers::empty(), |all, (modifier, ..)| all | *modifier);
-        let is_function_key = label.len() > 1 && label.starts_with('F');
+        let shortcut = Self { modifiers, code };
         let has_modifier =
             modifiers.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META);
-        (is_function_key || has_modifier).then_some(Self { modifiers, code })
+        (shortcut.has_function_key() || has_modifier).then_some(shortcut)
+    }
+
+    /// Returns whether the key is a function key, for example `F5`.
+    pub(crate) fn has_function_key(self) -> bool {
+        let name = self.key().map_or("", |&(.., name)| name);
+        name.len() > 1 && name.starts_with('F')
     }
 
     /// Returns the text for the user. The key has the label of the current

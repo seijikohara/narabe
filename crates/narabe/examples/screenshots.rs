@@ -215,6 +215,9 @@ fn main() -> Result<()> {
             output.panel(&name("dimmed"), Scene::new(theme), click(at(220., 90.)))?;
             output.panel(&name("save-desk"), Scene::new(theme), click(at(300., 531.)))?;
             let mut scene = Scene::new(theme);
+            scene.displays[0].physical_size = None;
+            output.panel(&name("no-size"), scene, click(at(320., 335.)))?;
+            let mut scene = Scene::new(theme);
             for id in 3..12 {
                 let mut desk = scene.settings.desks[1].clone();
                 (desk.id, desk.name) = (id, format!("Desk {id}"));

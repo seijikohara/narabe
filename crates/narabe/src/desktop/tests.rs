@@ -10,6 +10,7 @@ use super::*;
 use crate::{
     brightness,
     fixtures::{self, BUILT_IN, FakeMac, LEFT, RIGHT, key},
+    settings::DimmedLevel,
 };
 
 /// The app on a fake Mac.
@@ -18,12 +19,24 @@ struct Fixture<'a> {
     desktop: Entity<Desktop>,
     notices: Rc<RefCell<Vec<Notice>>>,
     cx: &'a mut TestAppContext,
-    _readings: UnboundedSender<Vec<Reading>>,
+    readings: UnboundedSender<Vec<Reading>>,
 }
 
 impl<'a> Fixture<'a> {
     fn new(settings: Settings, cx: &'a mut TestAppContext) -> Self {
-        let mac = FakeMac::new(fixtures::displays());
+        Self::with_readings(settings, fixtures::readings(), cx)
+    }
+
+    fn with_readings(settings: Settings, first: Vec<Reading>, cx: &'a mut TestAppContext) -> Self {
+        Self::on_mac(FakeMac::new(fixtures::displays()), settings, first, cx)
+    }
+
+    fn on_mac(
+        mac: FakeMac,
+        settings: Settings,
+        first: Vec<Reading>,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         let notices: Rc<RefCell<Vec<Notice>>> = Rc::default();
         let log = notices.clone();
         let (desktop, readings) = cx.update(|cx| {
@@ -35,15 +48,17 @@ impl<'a> Fixture<'a> {
             .detach();
             (desktop, readings)
         });
-        readings.unbounded_send(fixtures::readings()).unwrap();
+        let is_first =
+            |command: &brightness::Command| matches!(command, brightness::Command::Connect(_));
+        assert!(mac.commands().iter().all(is_first));
+        readings.unbounded_send(first).unwrap();
         cx.run_until_parked();
-        mac.commands();
         Self {
             mac,
             desktop,
             notices,
             cx,
-            _readings: readings,
+            readings,
         }
     }
 
@@ -70,6 +85,22 @@ impl<'a> Fixture<'a> {
     fn report(&mut self, displays: Vec<Display>) {
         self.mac.state.borrow_mut().displays = displays;
         self.update(Desktop::refresh);
+    }
+
+    /// Reports the brightness of the right display. The app darkens its image.
+    fn read(&mut self, method: BrightnessMethod, level: f32) {
+        let mut readings = fixtures::readings();
+        readings[1].method = method;
+        readings[1].level = Some(level);
+        self.readings.unbounded_send(readings).unwrap();
+        self.cx.run_until_parked();
+    }
+
+    /// Returns the saved brightness of the darkened images.
+    fn saved_dimming(&self) -> Vec<(DisplayKey, f32)> {
+        let settings = self.cx.read(|cx| cx.global::<Settings>().clone());
+        let levels = settings.dimming.into_iter();
+        levels.map(|(key, level)| (key, level.into())).collect()
     }
 
     fn advance(&mut self, time: Duration) {
@@ -107,10 +138,17 @@ impl<'a> Fixture<'a> {
     }
 
     fn brightness_changes(&self) -> usize {
+        self.brightness_levels().len()
+    }
+
+    fn brightness_levels(&self) -> Vec<(DisplayKey, f32)> {
         let commands = self.mac.commands().into_iter();
         commands
-            .filter(|command| matches!(command, brightness::Command::Change(_)))
-            .count()
+            .filter_map(|command| match command {
+                brightness::Command::Change(change) => Some((change.key, change.level)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn reject_requests(&self, is_rejected: bool) {
@@ -484,4 +522,427 @@ fn a_rejected_automatic_desk_has_no_success_message(cx: &mut TestAppContext) {
     let message = Error::Arrangement(1_001).to_string();
     assert_eq!(fixture.notices(), [Notice::Failed(message)]);
     assert_eq!(fixture.brightness_changes(), 0);
+}
+
+/// Starts the app while the right display is the main display. Returns also the
+/// current arrangement and the one of the desk.
+fn start_with_desk(
+    change: impl FnOnce(&mut Settings),
+    cx: &mut TestAppContext,
+) -> (Fixture<'_>, Layout, Layout) {
+    let mut settings = settings_with_desk();
+    settings.applies_desk_at_start = true;
+    change(&mut settings);
+    let desk = settings.desks[0].layout.clone();
+    let mut fixture = Fixture::new(settings, cx);
+    let mut current = desk.clone();
+    current.set_main(&key(RIGHT));
+    fixture.mac.state.borrow_mut().displays = displays_with(&current);
+    fixture.update(|desktop, cx| desktop.read_displays(cx));
+    (fixture, current, desk)
+}
+
+#[gpui::test]
+fn the_app_asks_about_the_desk_at_its_start(cx: &mut TestAppContext) {
+    let (mut fixture, _, desk) = start_with_desk(|_| (), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    assert_eq!(fixture.requests(), [(desk.clone(), Lifetime::UntilQuit)]);
+    let restored = Notice::Restored("Studio".to_owned());
+    assert_eq!(fixture.notices(), [Notice::TrialStarted, restored]);
+    // The answer also decides about the brightness.
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.3)]);
+
+    // The brightness of the desk does not return after the next change.
+    fixture.update(|desktop, cx| desktop.set_main(&key(BUILT_IN), cx));
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), []);
+}
+
+#[gpui::test]
+fn without_an_answer_the_desk_of_the_start_has_no_effect(cx: &mut TestAppContext) {
+    let (mut fixture, current, _) = start_with_desk(|_| (), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    fixture.advance(TRIAL_TIME * 2);
+    assert!(!fixture.has_trial());
+    assert_eq!(fixture.layout(), current);
+    fixture.update(|desktop, cx| desktop.set_main(&key(BUILT_IN), cx));
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), []);
+}
+
+#[gpui::test]
+fn the_desk_of_the_start_follows_the_settings(cx: &mut TestAppContext) {
+    let (mut fixture, _, desk) = start_with_desk(|_| (), cx);
+    let mut start = |change: fn(&mut Settings)| {
+        fixture.cx.update(|cx| settings::change(cx, change));
+        fixture.update(Desktop::apply_desk_at_start);
+        (fixture.requests(), fixture.brightness_levels())
+    };
+    let nothing = (Vec::new(), Vec::new());
+    assert_eq!(
+        start(|settings| settings.applies_desk_at_start = false),
+        nothing
+    );
+    // The user turned the automatic application of the desk off.
+    let is_manual = |settings: &mut Settings| {
+        settings.applies_desk_at_start = true;
+        settings.desks[0].is_automatic = false;
+    };
+    assert_eq!(start(is_manual), nothing);
+    let without_question = |settings: &mut Settings| {
+        settings.desks[0].is_automatic = true;
+        settings.asks_before_keeping = false;
+    };
+    let levels = vec![(key(RIGHT), 0.3)];
+    let requests = vec![(desk, Lifetime::Permanent)];
+    assert_eq!(start(without_question), (requests, levels.clone()));
+    // The displays already have the arrangement of the desk.
+    assert_eq!(start(|_| ()), (Vec::new(), levels));
+}
+
+#[gpui::test]
+fn a_rejected_desk_at_the_start_changes_nothing(cx: &mut TestAppContext) {
+    let (mut fixture, current, _) = start_with_desk(|_| (), cx);
+    fixture.reject_requests(true);
+    fixture.update(Desktop::apply_desk_at_start);
+    let message = Error::Arrangement(1_001).to_string();
+    assert_eq!(fixture.notices(), [Notice::Failed(message)]);
+    assert_eq!(fixture.brightness_levels(), []);
+    assert!(!fixture.has_trial());
+    assert_eq!(fixture.layout(), current);
+}
+
+#[gpui::test]
+fn the_desk_of_the_start_needs_its_displays(cx: &mut TestAppContext) {
+    let (mut fixture, current, _) = start_with_desk(|_| (), cx);
+    let others = displays_with(&part(&current, &[LEFT, BUILT_IN]));
+    fixture.mac.state.borrow_mut().displays = others;
+    fixture.update(|desktop, cx| desktop.read_displays(cx));
+    fixture.update(Desktop::apply_desk_at_start);
+    assert_eq!(fixture.requests(), []);
+    assert_eq!(fixture.notices(), []);
+}
+
+/// Starts the app while the right display is the main display. macOS reports `first`,
+/// and one second later all displays. Returns also the current arrangement and the one
+/// of the desk.
+fn start_without_displays(
+    first: Result<Vec<Display>, Error>,
+    applies_desk_at_start: bool,
+    cx: &mut TestAppContext,
+) -> (Fixture<'_>, Layout, Layout) {
+    let mut settings = settings_with_desk();
+    settings.applies_desk_at_start = applies_desk_at_start;
+    let desk = settings.desks[0].layout.clone();
+    let mut current = desk.clone();
+    current.set_main(&key(RIGHT));
+    let mac = FakeMac::new(first.clone().unwrap_or_default());
+    mac.state.borrow_mut().reading_error = first.err();
+    let mut fixture = Fixture::on_mac(mac, settings, Vec::new(), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    fixture.mac.state.borrow_mut().reading_error = None;
+    fixture.mac.state.borrow_mut().displays = displays_with(&current);
+    fixture.advance(SECOND);
+    (fixture, current, desk)
+}
+
+#[gpui::test]
+fn a_failed_first_reading_does_not_apply_the_desk(cx: &mut TestAppContext) {
+    let failure = Err(Error::Displays(1_000));
+    let (mut fixture, current, desk) = start_without_displays(failure, false, cx);
+    assert_eq!(fixture.layout(), current);
+    fixture.update(Desktop::refresh);
+    assert_eq!(fixture.requests(), []);
+    assert_eq!(fixture.notices(), []);
+    assert_eq!(fixture.brightness_levels(), []);
+
+    // The next connection applies the desk.
+    fixture.report(Vec::new());
+    fixture.advance(GAP_TIME * 2);
+    fixture.report(displays_with(&current));
+    assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
+}
+
+#[gpui::test]
+fn a_failed_first_reading_delays_the_question_about_the_desk(cx: &mut TestAppContext) {
+    let failure = Err(Error::Displays(1_000));
+    let (mut fixture, _, desk) = start_without_displays(failure, true, cx);
+    assert!(fixture.has_trial());
+    assert_eq!(fixture.requests(), [(desk, Lifetime::UntilQuit)]);
+    let restored = Notice::Restored("Studio".to_owned());
+    assert_eq!(fixture.notices(), [Notice::TrialStarted, restored]);
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.3)]);
+}
+
+#[gpui::test]
+fn the_first_display_of_a_mac_without_displays_is_a_connection(cx: &mut TestAppContext) {
+    let (mut fixture, _, desk) = start_without_displays(Ok(Vec::new()), false, cx);
+    fixture.update(Desktop::refresh);
+    assert_eq!(fixture.requests(), [(desk, Lifetime::Permanent)]);
+}
+
+#[gpui::test]
+fn a_choice_during_the_question_replaces_the_brightness_of_the_desk(cx: &mut TestAppContext) {
+    let (mut fixture, _, _) = start_with_desk(|_| (), cx);
+    fixture.update(Desktop::apply_desk_at_start);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.6, cx));
+    fixture.update(Desktop::keep);
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.6)]);
+}
+
+#[gpui::test]
+fn the_saved_dimming_does_not_replace_the_brightness_of_the_desk(cx: &mut TestAppContext) {
+    let mut settings = settings_with_desk();
+    settings.dimming = settings_with_dimming().dimming;
+    settings.applies_desk_at_start = true;
+    let mut fixture = Fixture::with_readings(settings, Vec::new(), cx);
+    fixture.mac.state.borrow_mut().displays[2]
+        .placement
+        .origin
+        .y += 1;
+    fixture.update(|desktop, cx| desktop.read_displays(cx));
+    fixture.update(Desktop::apply_desk_at_start);
+    assert!(fixture.has_trial());
+    // The first reading arrives during the question.
+    fixture.read(BrightnessMethod::Image, 1.);
+    fixture.update(Desktop::keep);
+    let levels = [(key(RIGHT), 0.25), (key(RIGHT), 0.3)];
+    assert_eq!(fixture.brightness_levels(), levels);
+}
+
+/// Presses the shortcuts for the brightness of the left display.
+fn press(fixture: &mut Fixture<'_>, steps: &[f32]) {
+    for step in steps {
+        fixture.update(|desktop, cx| desktop.step_brightness(&key(LEFT), *step, cx));
+    }
+}
+
+/// Returns fresh readings with a brightness of the left display.
+fn readings_with(level: Option<f32>) -> Vec<Reading> {
+    let mut readings = fixtures::readings();
+    readings[0].level = level;
+    readings
+}
+
+#[gpui::test]
+fn a_step_after_a_pause_starts_from_the_real_value(cx: &mut TestAppContext) {
+    use brightness::Command::{Change, Measure};
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.advance(FRESH_TIME);
+    press(&mut fixture, &[0.125, 0.125, 0.125]);
+    assert_eq!(fixture.mac.commands(), [Measure], "one reading is enough");
+    // The user changed the brightness with the buttons on the display.
+    fixture
+        .readings
+        .unbounded_send(readings_with(Some(0.25)))
+        .unwrap();
+    fixture.cx.run_until_parked();
+    let change = |level| {
+        Change(DisplayBrightness {
+            key: key(LEFT),
+            level,
+        })
+    };
+    assert_eq!(fixture.mac.commands(), [change(0.625)]);
+    // The value is known now.
+    press(&mut fixture, &[-0.125]);
+    assert_eq!(fixture.mac.commands(), [change(0.5)]);
+    // Each request also is a known value.
+    for level in [0.375, 0.25] {
+        fixture.advance(FRESH_TIME / 2);
+        press(&mut fixture, &[-0.125]);
+        assert_eq!(fixture.mac.commands(), [change(level)]);
+    }
+}
+
+#[gpui::test]
+fn each_step_stays_in_the_range(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.advance(FRESH_TIME);
+    press(&mut fixture, &[0.5, 0.5, -0.25]);
+    fixture
+        .readings
+        .unbounded_send(readings_with(Some(0.75)))
+        .unwrap();
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.brightness_levels(), [(key(LEFT), 0.75)]);
+}
+
+#[gpui::test]
+fn a_display_without_an_answer_gets_no_step(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    // The display does not answer, or it is not connected any more.
+    for readings in [readings_with(None), Vec::new()] {
+        fixture.advance(FRESH_TIME);
+        press(&mut fixture, &[0.125]);
+        fixture.readings.unbounded_send(readings).unwrap();
+        fixture.cx.run_until_parked();
+        fixture
+            .readings
+            .unbounded_send(readings_with(Some(0.25)))
+            .unwrap();
+        fixture.cx.run_until_parked();
+        assert_eq!(fixture.brightness_levels(), []);
+    }
+}
+
+#[gpui::test]
+fn a_choice_during_the_reading_replaces_the_steps(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.advance(FRESH_TIME);
+    press(&mut fixture, &[0.125]);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(LEFT), 0.5, cx));
+    fixture
+        .readings
+        .unbounded_send(readings_with(Some(0.25)))
+        .unwrap();
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.brightness_levels(), [(key(LEFT), 0.5)]);
+}
+
+/// Returns settings with a saved dimming of the left and the right display.
+fn settings_with_dimming() -> Settings {
+    let level = |level| DimmedLevel::new(level).unwrap();
+    Settings {
+        dimming: [(key(LEFT), level(0.5)), (key(RIGHT), level(0.25))].into(),
+        ..Settings::default()
+    }
+}
+
+/// Starts the app on a Mac whose right image is not dark.
+fn start_with_dimming(cx: &mut TestAppContext) -> Fixture<'_> {
+    let mut readings = fixtures::readings();
+    readings[1].level = Some(1.);
+    Fixture::with_readings(settings_with_dimming(), readings, cx)
+}
+
+#[gpui::test]
+fn the_app_darkens_an_image_again_after_a_start(cx: &mut TestAppContext) {
+    let mut fixture = start_with_dimming(cx);
+    // The left display accepts commands, so it keeps its brightness itself.
+    assert_eq!(fixture.brightness_levels(), [(key(RIGHT), 0.25)]);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.25)]);
+
+    // A later reading does not replace the choice of the user.
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 1., cx));
+    fixture.mac.commands();
+    let mut readings = fixtures::readings();
+    readings[1].level = Some(1.);
+    fixture.readings.unbounded_send(readings).unwrap();
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), []);
+}
+
+#[gpui::test]
+fn a_rejected_dimming_starts_again(cx: &mut TestAppContext) {
+    use brightness::Command::{Change, Check, Read, Restore};
+    let mut fixture = start_with_dimming(cx);
+    let saved = [(key(RIGHT), 0.25)];
+    let dimming = [Change(DisplayBrightness {
+        key: key(RIGHT),
+        level: 0.25,
+    })];
+    assert_eq!(fixture.mac.commands(), dimming);
+    let mut rejection = fixtures::readings();
+    rejection[1].level = Some(1.);
+    rejection[1].last_change = LastChange::Rejected;
+    for _ in 0..2 {
+        fixture.readings.unbounded_send(rejection.clone()).unwrap();
+        fixture.advance(SAVE_DELAY);
+        assert_eq!(fixture.saved_dimming(), saved);
+        assert_eq!(fixture.mac.commands(), [], "the attempts have a pause");
+        // An attempt can cause the report about the profiles.
+        fixture.update(|desktop, _| desktop.check_images());
+        assert_eq!(fixture.mac.commands(), [Check]);
+
+        // The method can be another one now, so the attempt needs a reading.
+        fixture.update(|desktop, _| desktop.restore_images());
+        assert_eq!(fixture.mac.commands(), [Restore, Read]);
+        fixture.read(BrightnessMethod::Image, 1.);
+        assert_eq!(fixture.mac.commands(), dimming);
+    }
+    fixture.read(BrightnessMethod::Image, 0.25);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), saved);
+    fixture.update(|desktop, _| desktop.restore_images());
+    assert_eq!(fixture.mac.commands(), [Restore]);
+}
+
+#[gpui::test]
+fn a_rejected_choice_replaces_the_saved_dimming(cx: &mut TestAppContext) {
+    let mut rejection = fixtures::readings();
+    rejection[1].level = Some(1.);
+    rejection[1].last_change = LastChange::Rejected;
+    for (choice, dimming) in [(0.6, vec![(key(RIGHT), 0.6)]), (1., vec![])] {
+        let mut fixture = start_with_dimming(cx);
+        fixture.readings.unbounded_send(rejection.clone()).unwrap();
+        fixture.advance(SAVE_DELAY);
+        assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.25)]);
+
+        fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), choice, cx));
+        fixture.mac.commands();
+        fixture.readings.unbounded_send(rejection.clone()).unwrap();
+        fixture.advance(SAVE_DELAY);
+        assert_eq!(fixture.saved_dimming(), dimming);
+        // The next reading starts an attempt with the choice of the user.
+        fixture.read(BrightnessMethod::Image, 1.);
+        assert_eq!(fixture.brightness_levels(), dimming);
+    }
+}
+
+#[gpui::test]
+fn a_request_before_the_first_reading_replaces_the_saved_dimming(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::with_readings(settings_with_dimming(), Vec::new(), cx);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.75, cx));
+    fixture.mac.commands();
+    fixture.read(BrightnessMethod::Image, 0.75);
+    assert_eq!(fixture.brightness_levels(), []);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.75)]);
+}
+
+#[gpui::test]
+fn the_app_saves_only_the_dimming_by_software(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    for level in [0.6, 0.5, 0.4] {
+        fixture.update(|desktop, cx| {
+            desktop.set_brightness(&key(LEFT), level, cx);
+            desktop.set_brightness(&key(RIGHT), level, cx);
+        });
+        assert_eq!(fixture.saved_dimming(), [], "the slider still moves");
+        fixture.advance(SAVE_DELAY / 2);
+    }
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.4)]);
+
+    // The display accepts commands now, so the app ends the dimming.
+    fixture.read(BrightnessMethod::Command, 0.8);
+    fixture.advance(SAVE_DELAY);
+    assert_eq!(fixture.saved_dimming(), []);
+}
+
+#[gpui::test]
+fn a_disconnected_display_keeps_its_saved_dimming(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.4, cx));
+    fixture.advance(SAVE_DELAY);
+    fixture.readings.unbounded_send(Vec::new()).unwrap();
+    fixture.advance(SAVE_DELAY * 2);
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.4)]);
+}
+
+#[gpui::test]
+fn the_end_of_the_app_saves_the_last_dimming(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(Settings::default(), cx);
+    fixture.update(|desktop, cx| desktop.set_brightness(&key(RIGHT), 0.4, cx));
+    fixture.cx.update(|cx| cx.shutdown());
+    assert_eq!(fixture.saved_dimming(), [(key(RIGHT), 0.4)]);
 }

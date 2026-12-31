@@ -4,6 +4,7 @@ mod arrangement;
 mod desks;
 mod drawing;
 mod menu;
+mod size_form;
 mod text_size;
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use narabe_macos::{BrightnessMethod, ItemPosition};
 use crate::{
     actions::{CloseWindow, Quit, ShowSettings},
     assets::Icon,
+    brightness::LastChange,
     desktop::{BRIGHTNESS_STEP, Desktop},
     menu_bar,
     popover::{self, fit_to_content},
@@ -32,6 +34,7 @@ use crate::{
 };
 use arrangement::{Draft, Drag};
 use menu::{Menu, MenuItem};
+use size_form::SizeForm;
 
 /// The size before the first measurement of the content.
 pub const SIZE: Size<Pixels> = size(px(380.), px(620.));
@@ -62,6 +65,8 @@ pub struct Panel {
     menu: Option<Menu>,
     /// The name of a desk that the user saves now.
     new_desk: Option<Entity<TextInput>>,
+    /// The size of a display that the user enters now.
+    size_form: Option<SizeForm>,
     _subscriptions: [Subscription; 4],
 }
 
@@ -97,10 +102,12 @@ impl Panel {
             preview: None,
             menu: None,
             new_desk: None,
+            size_form: None,
             _subscriptions: [
                 follow_appearance(window, cx),
                 cx.observe(&desktop, |this, _, cx| {
                     this.drop_old_draft(cx);
+                    this.drop_old_size_form(cx);
                     cx.notify();
                 }),
                 cx.observe_global::<Settings>(|_, cx| cx.notify()),
@@ -123,13 +130,16 @@ impl Panel {
     fn select(&mut self, key: DisplayKey, cx: &mut Context<Self>) {
         self.selected = Some(key);
         self.preview = None;
+        self.drop_old_size_form(cx);
         cx.notify();
     }
 
     /// Ends the innermost activity, or closes the panel.
     fn on_close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
-        let has_other_activity =
-            self.drag.is_some() || self.menu.is_some() || self.new_desk.is_some();
+        let has_other_activity = self.drag.is_some()
+            || self.menu.is_some()
+            || self.new_desk.is_some()
+            || self.size_form.is_some();
         if !has_other_activity && self.draft.take().is_some() {
             // The focus stays on the display, so the user can move it again.
             cx.notify();
@@ -138,6 +148,7 @@ impl Panel {
         let is_active = self.drag.take().is_some()
             || self.menu.take().is_some()
             || self.new_desk.take().is_some()
+            || self.size_form.take().is_some()
             || self.preview.take().is_some();
         if is_active {
             self.focus.focus(window, cx);
@@ -206,15 +217,20 @@ impl Panel {
         let level = reading.and_then(|reading| reading.level);
         let explanation = match reading {
             None => Some("Reading the brightness…"),
-            Some(reading) => match (reading.level, reading.accepts_changes, reading.method) {
+            Some(reading) => match (reading.level, reading.last_change, reading.method) {
                 (None, ..) => {
                     Some("The display does not report its brightness. Use the buttons on it.")
                 }
-                (Some(_), false, _) => {
+                (Some(_), LastChange::Rejected, _) => {
                     Some("The display rejected the change. Use the buttons on it.")
                 }
-                (Some(_), true, BrightnessMethod::Image) => Some("Dimmed by software"),
-                (Some(_), true, _) => None,
+                (Some(_), LastChange::Ignored, _) => {
+                    Some("The display ignored the change. Use the buttons on it.")
+                }
+                (Some(_), LastChange::Accepted, BrightnessMethod::Image) => {
+                    Some("Dimmed by software")
+                }
+                (Some(_), LastChange::Accepted, _) => None,
             },
         };
         let (desktop, key) = (self.desktop.clone(), display.key.clone());
@@ -241,7 +257,11 @@ impl Panel {
                             .children(percent),
                     ),
             )
-            .children(explanation.map(|text| note(text, theme).pl_6()))
+            .children(explanation.map(|text| {
+                note(text, theme)
+                    .debug_selector(|| "brightness note".to_owned())
+                    .pl_6()
+            }))
     }
 
     /// Creates the commands that need more than one display.
@@ -341,14 +361,16 @@ pub(super) fn matching_hint(desktop: &Desktop, display: &Display, label: &str) -
         return format!("Makes texts on the other displays as large as on {label}");
     }
     if display.physical_size.is_none() {
-        return format!("{label} does not report its physical size");
+        return format!("{label} does not report its physical size. Click Enter size");
     }
     let mut others = desktop
         .displays()
         .iter()
         .filter(|other| other.key != display.key);
     if others.all(|other| other.physical_size.is_none()) {
-        return "The other displays do not report their physical size".to_owned();
+        return "The other displays do not report their physical size. Select one, and click \
+                Enter size"
+            .to_owned();
     }
     "The other displays already have the closest size".to_owned()
 }

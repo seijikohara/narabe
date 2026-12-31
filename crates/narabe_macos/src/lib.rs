@@ -10,21 +10,25 @@ mod defaults;
 mod displays;
 mod error;
 mod hotkey;
+mod key_monitor;
 mod login_item;
 mod private;
 mod status_item;
 mod system;
+mod system_shortcuts;
 mod window;
 
 pub use arrangement::{Lifetime, arrange, restore_permanent_arrangement};
 pub use brightness::{BrightnessControl, BrightnessMethod};
 pub use defaults::{read_text, write_text};
-pub use displays::{displays, follow_displays, follow_wake_ups};
+pub use displays::{displays, follow_color_profiles, follow_displays, follow_wake_ups};
 pub use error::Error;
 pub use hotkey::{HotKeyError, HotKeys, Shortcut};
+pub use key_monitor::{KeyMonitor, KeyPress};
 pub use login_item::{
     LoginItemStatus, add_login_item, login_item_status, open_login_item_settings, remove_login_item,
 };
 pub use status_item::{ItemPosition, StatusItem, StatusItemEvent};
-pub use system::show_earlier_instance;
+pub use system::{show_earlier_instance, uses_metric_system};
+pub use system_shortcuts::system_shortcuts;
 pub use window::{NativeWindow, free_closed_windows, pointer_display};

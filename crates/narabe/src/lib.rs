@@ -25,7 +25,10 @@ pub mod windows;
 use futures_channel::mpsc;
 use gpui::{App, AppContext as _, AsyncApp, Entity, QuitMode};
 use narabe_core::Request;
-use narabe_macos::{BrightnessControl, follow_displays, follow_wake_ups, show_earlier_instance};
+use narabe_macos::{
+    BrightnessControl, follow_color_profiles, follow_displays, follow_wake_ups,
+    show_earlier_instance,
+};
 
 use crate::{
     actions::ShowSettings,
@@ -73,6 +76,7 @@ pub fn run() {
             .detach();
         menu_bar::init(cx);
         follow_changes(&desktop, cx);
+        desktop.update(cx, Desktop::apply_desk_at_start);
         cx.spawn(async move |cx| handle_urls(urls, cx).await)
             .detach();
         if !is_complete {
@@ -88,13 +92,14 @@ pub fn run() {
 enum DisplayEvent {
     Change,
     WakeUp,
+    ColorProfile,
 }
 
 /// Reads the displays again after each change that macOS reports, and restores
-/// their brightness after the Mac wakes up.
+/// their brightness after the Mac wakes up and after a color profile changes.
 fn follow_changes(desktop: &Entity<Desktop>, cx: &mut App) {
     let (sender, mut events) = mpsc::unbounded();
-    let wake_up_sender = sender.clone();
+    let (wake_up_sender, profile_sender) = (sender.clone(), sender.clone());
     follow_displays(move || {
         // The receiver exists until the app quits.
         let _ = sender.unbounded_send(DisplayEvent::Change);
@@ -102,12 +107,16 @@ fn follow_changes(desktop: &Entity<Desktop>, cx: &mut App) {
     follow_wake_ups(move || {
         let _ = wake_up_sender.unbounded_send(DisplayEvent::WakeUp);
     });
+    follow_color_profiles(move || {
+        let _ = profile_sender.unbounded_send(DisplayEvent::ColorProfile);
+    });
     let desktop = desktop.downgrade();
     cx.spawn(async move |cx| {
         while let Ok(event) = events.recv().await {
             let result = desktop.update(cx, |desktop, cx| match event {
                 DisplayEvent::Change => desktop.refresh(cx),
                 DisplayEvent::WakeUp => desktop.wake_up(),
+                DisplayEvent::ColorProfile => desktop.check_images(),
             });
             if result.is_err() {
                 return;
