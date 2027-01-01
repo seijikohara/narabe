@@ -33,6 +33,11 @@ use crate::{
     },
 };
 
+mod voiceover;
+
+/// The name of a size in the list, with the remark next to it.
+const SMALL_SIZE: &str = "1024 × 768, Low resolution";
+
 /// The app on a fake Mac.
 struct Fixture {
     mac: FakeMac,
@@ -210,7 +215,7 @@ fn escape_cancels_the_preview(cx: &mut TestAppContext) {
 fn the_list_contains_each_size_and_refresh_rate(cx: &mut TestAppContext) {
     let (fixture, _, cx) = open_panel(cx);
     click("1920 × 1080", cx);
-    click("1024 × 768", cx);
+    click(SMALL_SIZE, cx);
     assert_eq!(width(&fixture.trial(), LEFT), 1_024);
 
     click("60 Hz", cx);
@@ -227,9 +232,9 @@ fn the_list_contains_each_size_and_refresh_rate(cx: &mut TestAppContext) {
 fn a_click_beside_a_list_only_closes_it(cx: &mut TestAppContext) {
     let (fixture, _, cx) = open_panel(cx);
     click("1920 × 1080", cx);
-    assert!(control("1024 × 768", cx).is_some());
+    assert!(control(SMALL_SIZE, cx).is_some());
     click("step 1280", cx);
-    assert!(control("1024 × 768", cx).is_none());
+    assert!(control(SMALL_SIZE, cx).is_none());
     assert_eq!(fixture.requests(), []);
 
     // The click has no effect after the list closed, and the next click works.
@@ -243,7 +248,7 @@ fn the_keys_select_a_size_in_the_list(cx: &mut TestAppContext) {
     // The keys pass the three displays.
     cx.simulate_keystrokes("tab tab tab tab");
     press("enter", cx);
-    assert!(control("1024 × 768", cx).is_some());
+    assert!(control(SMALL_SIZE, cx).is_some());
     // The list starts at the current size. The Tab key moves in the list.
     cx.simulate_keystrokes("down shift-tab tab enter");
     let sizes = fixture.desktop.read_with(cx, |desktop, _| {
@@ -251,7 +256,7 @@ fn the_keys_select_a_size_in_the_list(cx: &mut TestAppContext) {
     });
     let current = sizes.iter().position(|size| size.width == 1_920).unwrap();
     assert_eq!(width(&fixture.trial(), LEFT), sizes[current + 1].width);
-    assert!(control("1024 × 768", cx).is_none());
+    assert!(control(SMALL_SIZE, cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -290,9 +295,9 @@ fn escape_closes_a_list_before_the_other_activities(cx: &mut TestAppContext) {
     click("Save as desk…", cx);
     for close in ["escape", "cmd-w", "tab escape"] {
         click("1920 × 1080", cx);
-        assert!(control("1024 × 768", cx).is_some());
+        assert!(control(SMALL_SIZE, cx).is_some());
         cx.simulate_keystrokes(close);
-        assert!(control("1024 × 768", cx).is_none(), "{close}");
+        assert!(control(SMALL_SIZE, cx).is_none(), "{close}");
         assert!(control("Name of the desk", cx).is_some(), "{close}");
     }
     cx.simulate_keystrokes("escape");

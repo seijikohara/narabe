@@ -4,8 +4,8 @@ use std::{any::Any, collections::BTreeMap, rc::Rc};
 
 use futures_channel::mpsc::unbounded;
 use gpui_kit::{
-    App, Context, Div, Entity, FocusHandle, FontWeight, Pixels, Render, SharedString, Size,
-    StyleRefinement, Subscription, Task, Window,
+    App, Context, Div, Entity, FocusHandle, FontWeight, Pixels, Render, Role, SharedString, Size,
+    Stateful, StyleRefinement, Subscription, Task, Window,
     component::{
         ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -20,7 +20,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, size,
+    px, size, text,
 };
 use narabe_core::Desk;
 use narabe_macos::{Error, KeyPress, LoginItemStatus, Shortcut};
@@ -407,35 +407,55 @@ impl Preferences {
     }
 
     fn shortcuts_page(settings: &Settings, cx: &Context<Self>) -> SettingPage {
-        let commands = Command::ALL.map(|command| {
-            Self::row(cx, move |this, cx| {
-                let shortcut = cx.global::<Settings>().shortcuts.get(&command).cloned();
+        let commands = Self::named_group("Commands", cx, |this, cx| {
+            let shortcuts = cx.global::<Settings>().shortcuts.clone();
+            let rows = Command::ALL.map(|command| {
+                let shortcut = shortcuts.get(&command).map(String::as_str);
                 let target = ShortcutTarget::Command(command);
-                this.shortcut_row(target, command.label().into(), shortcut.as_deref(), cx)
-            })
+                this.shortcut_row(target, command.label().into(), shortcut, cx)
+            });
+            rows.into()
         });
-        let desks = SettingGroup::new().title("Desks");
-        let desks = if settings.desks.is_empty() {
-            desks.item(Self::row(cx, |_, cx| {
-                note(
-                    "Save an arrangement as a desk in the panel. Its shortcut appears here.",
-                    cx,
-                )
-            }))
-        } else {
-            desks.items(settings.desks.iter().map(|desk| {
-                let (id, name) = (desk.id, SharedString::from(desk.name.clone()));
-                let shortcut = desk.shortcut.clone();
-                Self::row(cx, move |this, cx| {
-                    let target = ShortcutTarget::Desk(id);
-                    this.shortcut_row(target, name.clone(), shortcut.as_deref(), cx)
-                })
-            }))
-        };
+        let desks = settings.desks.clone();
+        let desks = Self::named_group("Desks", cx, move |this, cx| {
+            if desks.is_empty() {
+                let text = "Save an arrangement as a desk in the panel. Its shortcut appears here.";
+                return vec![note(text, cx).id("no desks")];
+            }
+            let rows = desks.iter().map(|desk| {
+                let (target, name) = (ShortcutTarget::Desk(desk.id), desk.name.clone());
+                this.shortcut_row(target, name.into(), desk.shortcut.as_deref(), cx)
+            });
+            rows.collect()
+        });
         page(Page::Shortcuts)
             .group(SettingGroup::new().item(Self::row(cx, Self::shortcut_help)))
-            .group(SettingGroup::new().title("Commands").items(commands))
+            .group(commands)
             .group(desks)
+    }
+
+    /// Creates a group of rows with a title.
+    ///
+    /// VoiceOver does not read the title that the library draws, so the element
+    /// around the rows has the same name.
+    fn named_group(
+        title: &'static str,
+        cx: &Context<Self>,
+        rows: impl Fn(&Self, &mut Context<Self>) -> Vec<Stateful<Div>> + 'static,
+    ) -> SettingGroup {
+        let content = Self::row(cx, move |this, cx| {
+            div().child(
+                div()
+                    .id(title)
+                    .role(Role::Group)
+                    .aria_label(title)
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .children(rows(this, cx)),
+            )
+        });
+        SettingGroup::new().title(title).item(content)
     }
 
     /// Explains the recording, and shows the errors that affect all shortcuts.
@@ -472,7 +492,7 @@ impl Preferences {
         label: SharedString,
         shortcut: Option<&str>,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let mut recording = self.recording.iter();
         let is_recording = recording.any(|recording| recording.target == target);
         let shortcut: Option<Shortcut> = shortcut.and_then(|text| text.parse().ok());
@@ -496,16 +516,20 @@ impl Preferences {
         };
         let theme = cx.theme();
         let (danger, muted) = (theme.danger, theme.muted_foreground);
-        let field = Button::new(id)
+        let field = Button::new("shortcut")
             .outline()
             .small()
             .w(SHORTCUT_WIDTH)
             .selected(is_recording)
-            .accessibility_label(format!("Shortcut for {label}"))
+            // VoiceOver reads only the name of the button.
+            .accessibility_label(format!("Shortcut for {label}: {text}"))
+            // The tests find the button without its shortcut.
+            .debug_selector(|| format!("Shortcut for {label}"))
             .tooltip("Click, and press the new keys")
             .child(control_text(text).when(!has_value, |this| this.text_color(muted)))
             .on_click(cx.listener(move |this, _, window, cx| this.record(target, window, cx)));
         div()
+            .id(id)
             .flex()
             .flex_col()
             .gap_1()
@@ -515,7 +539,7 @@ impl Preferences {
                     .items_center()
                     .justify_between()
                     .gap_4()
-                    .child(div().min_w_0().truncate().child(label))
+                    .child(div().min_w_0().truncate().child(text!(label)))
                     .child(field),
             )
             .children(conflict.map(|text| {
@@ -661,6 +685,7 @@ fn switch_row(
                 this.on_click(move |_, _, cx| on_click(!is_on, cx))
             }
         })
+        // VoiceOver reads the same text as the name of the switch.
         .child(label);
     let switch = Switch::new("switch")
         .small()
@@ -685,11 +710,15 @@ fn no_desks() -> Empty {
                     .with_variant(EmptyMediaVariant::Icon)
                     .child(Icon::new(Page::Desks.icon())),
             )
-            .title(EmptyTitle::new().text_size(TITLE).child("No desks yet"))
-            .description(EmptyDescription::new().text_size(BODY).child(
+            .title(
+                EmptyTitle::new()
+                    .text_size(TITLE)
+                    .child(text!("No desks yet")),
+            )
+            .description(EmptyDescription::new().text_size(BODY).child(text!(
                 "Arrange your displays in the panel, and select Save as desk. Narabe restores \
-                 the desk when you connect the same displays again.",
-            )),
+                 the desk when you connect the same displays again."
+            ))),
     )
 }
 

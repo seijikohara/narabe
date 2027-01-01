@@ -17,7 +17,7 @@ use crate::{
     assets::IconName,
     settings::Settings,
     ui::{
-        components::{button, control_text, explained, icon, note, section_title},
+        components::{button, caption, control_text, explained, icon, note, section_title},
         confirmation::ANSWER_FIRST,
     },
 };
@@ -101,6 +101,10 @@ impl Panel {
             .as_ref()
             .and_then(|text| text.parse::<narabe_macos::Shortcut>().ok())
             .map(narabe_macos::Shortcut::label);
+        // VoiceOver reads only the name of the button.
+        let spoken_name = shortcut
+            .as_ref()
+            .map_or_else(|| name.clone(), |shortcut| format!("{name}, {shortcut}"));
         let hint = if has_trial {
             ANSWER_FIRST.to_owned()
         } else {
@@ -108,7 +112,7 @@ impl Panel {
         };
         let apply = Button::new(("desk", id as usize))
             .ghost()
-            .accessibility_label(name.clone())
+            .accessibility_label(spoken_name)
             .aria_selected(is_current)
             .flex_1()
             .min_w_0()
@@ -122,7 +126,7 @@ impl Panel {
                 this.child(icon(IconName::Check, cx.theme().foreground))
             }))
             .child(control_text(name).flex_1().min_w_0().truncate())
-            .children(shortcut.map(|shortcut| note(shortcut, cx).flex_none()));
+            .children(shortcut.map(|shortcut| caption(shortcut, cx).flex_none()));
         let update = button(("update", id as usize), "Update")
             .outline()
             .disabled(has_trial)
