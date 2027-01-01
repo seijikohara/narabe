@@ -83,7 +83,7 @@ pub fn icon(name: IconName, color: Hsla) -> Icon {
 }
 
 /// Gives a button a description for VoiceOver.
-trait Described {
+pub trait Described {
     /// Sets the text that VoiceOver reads after the name.
     fn accessibility_description(self, description: impl Into<SharedString>) -> Self;
 }

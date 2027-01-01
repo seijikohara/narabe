@@ -521,7 +521,8 @@ impl Preferences {
             .small()
             .w(SHORTCUT_WIDTH)
             .selected(is_recording)
-            // VoiceOver reads only the name of the button.
+            // VoiceOver does not read the content of the button. The tooltip sets the
+            // description.
             .accessibility_label(format!("Shortcut for {label}: {text}"))
             // The tests find the button without its shortcut.
             .debug_selector(|| format!("Shortcut for {label}"))
