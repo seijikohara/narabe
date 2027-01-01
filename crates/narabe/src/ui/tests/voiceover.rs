@@ -44,6 +44,8 @@ fn voiceover_reads_the_panel(cx: &mut TestAppContext) {
             "65%",
             "Desks",
             "Studio, ⌃⌥⌘1",
+            "Makes texts on the other displays as large as on Aoba 27U (left)",
+            "Replaces Reading with this arrangement",
         ],
         cx,
     );
@@ -53,6 +55,19 @@ fn voiceover_reads_the_panel(cx: &mut TestAppContext) {
     // The recommended size and the current size then have the same width.
     click("1920 × 1080, Low resolution", cx);
     expect_spoken(&["1920 × 1080", "1920 × 1080, low resolution"], cx);
+}
+
+#[gpui_kit::test]
+fn voiceover_reads_why_a_button_is_disabled(cx: &mut TestAppContext) {
+    let (_, _, cx) = open_panel(cx);
+    click("Match text sizes", cx);
+    expect_spoken(
+        &[
+            "The other displays already have the closest size",
+            confirmation::ANSWER_FIRST,
+        ],
+        cx,
+    );
 }
 
 #[gpui_kit::test]

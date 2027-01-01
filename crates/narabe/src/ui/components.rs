@@ -3,8 +3,8 @@
 use std::panic::Location;
 
 use gpui_kit::{
-    AnyView, App, Div, ElementId, FontWeight, Hsla, KeyDownEvent, Pixels, SharedString, Stateful,
-    Text, Window,
+    AnyView, App, Div, ElementId, FontWeight, Hsla, Interactivity, KeyDownEvent, Pixels,
+    SharedString, Stateful, Text, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
@@ -82,6 +82,31 @@ pub fn icon(name: IconName, color: Hsla) -> Icon {
     Icon::new(name).size_4().flex_none().text_color(color)
 }
 
+/// Gives a button a description for VoiceOver.
+trait Described {
+    /// Sets the text that VoiceOver reads after the name.
+    fn accessibility_description(self, description: impl Into<SharedString>) -> Self;
+}
+
+impl Described for Button {
+    fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        // The button of the library has no such method. Its tooltip also sets the
+        // description, but that tooltip has one line.
+        struct Node<'a>(&'a mut Button);
+
+        impl InteractiveElement for Node<'_> {
+            fn interactivity(&mut self) -> &mut Interactivity {
+                self.0.interactivity()
+            }
+        }
+
+        impl StatefulInteractiveElement for Node<'_> {}
+
+        Node(&mut self).aria_description(description);
+        self
+    }
+}
+
 /// Creates a text that VoiceOver reads.
 ///
 /// The place of the call identifies the text. Two texts from the same place need
@@ -122,14 +147,15 @@ pub fn icon_button(
 }
 
 /// Adds an explanation to a button. The tooltip of a button has one line, so a
-/// long explanation needs an element around the button.
+/// long explanation needs an element around the button. VoiceOver reads the
+/// explanation after the name of the button.
 pub fn explained(button: Button, text: impl Into<SharedString>) -> Stateful<Div> {
     let text = text.into();
     div()
         .id(text.clone())
         .flex_none()
-        .tooltip(tooltip(text))
-        .child(button)
+        .tooltip(tooltip(text.clone()))
+        .child(button.accessibility_description(text))
 }
 
 /// Creates the title of a section.
