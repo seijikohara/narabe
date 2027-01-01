@@ -1292,8 +1292,7 @@ const ICON: ItemPosition = ItemPosition {
 };
 
 /// Opens the panel in the window that the app creates below the icon.
-fn open_below_icon(cx: &mut TestAppContext) -> (Fixture, AnyWindowHandle) {
-    let fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
+fn open_below_icon(cx: &mut TestAppContext) -> AnyWindowHandle {
     cx.update(|cx| panel::open(ICON, cx));
     cx.run_until_parked();
     let [window] = cx.windows()[..] else {
@@ -1306,12 +1305,13 @@ fn open_below_icon(cx: &mut TestAppContext) -> (Fixture, AnyWindowHandle) {
     })
     .unwrap();
     cx.run_until_parked();
-    (fixture, window)
+    window
 }
 
 #[gpui_kit::test]
 fn the_panel_closes_when_another_window_gets_the_focus(cx: &mut TestAppContext) {
-    let (_fixture, window) = open_below_icon(cx);
+    let _fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
+    let window = open_below_icon(cx);
     VisualTestContext::from_window(window, cx)
         .into_mut()
         .deactivate_window();
@@ -1320,18 +1320,34 @@ fn the_panel_closes_when_another_window_gets_the_focus(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn another_start_of_the_app_keeps_one_panel(cx: &mut TestAppContext) {
-    let (_fixture, _) = open_below_icon(cx);
-    cx.update(|cx| panel::open(ICON, cx));
-    cx.run_until_parked();
-    assert_eq!(cx.windows().len(), 1);
+    let _fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
+    // The window of the first panel does not exist yet.
+    cx.update(|cx| {
+        panel::open(ICON, cx);
+        panel::open(ICON, cx);
+    });
+    open_below_icon(cx);
     cx.update(panel::close);
     cx.run_until_parked();
     assert!(cx.windows().is_empty());
 }
 
+#[gpui_kit::test]
+fn the_panel_can_close_before_its_window_exists(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
+    cx.update(|cx| {
+        panel::open(ICON, cx);
+        panel::close(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    open_below_icon(cx);
+}
+
 /// Checks that a command in the panel opens the settings and closes the panel.
 fn check_settings_replace_panel(run: impl FnOnce(&mut VisualTestContext), cx: &mut TestAppContext) {
-    let (_fixture, panel) = open_below_icon(cx);
+    let _fixture = Fixture::new(fixtures::displays(), fixtures::settings(), cx);
+    let panel = open_below_icon(cx);
     cx.update(|cx| {
         cx.on_action(|_: &actions::ShowSettings, cx| preferences::show(cx));
     });
