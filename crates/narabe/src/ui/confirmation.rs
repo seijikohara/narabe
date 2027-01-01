@@ -203,7 +203,8 @@ impl Render for Confirmation {
         let part = seconds as f32 / TRIAL_TIME.as_secs_f32();
         let time = ProgressCircle::new("time")
             .value(part * 100.)
-            .accessibility_label("Remaining time")
+            // The value of the circle is a percentage.
+            .accessibility_label(format!("Remaining seconds: {seconds}"))
             .size(CIRCLE_SIZE)
             .flex_none()
             .text_size(TITLE)

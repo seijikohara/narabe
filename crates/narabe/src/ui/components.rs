@@ -1,8 +1,10 @@
 //! Stateless building blocks that several windows use.
 
+use std::panic::Location;
+
 use gpui_kit::{
-    AnyView, App, Div, ElementId, FontWeight, Hsla, KeyDownEvent, Pixels, SharedString, Stateful,
-    Window,
+    AnyView, App, Div, ElementId, FontWeight, Hsla, Interactivity, KeyDownEvent, Pixels,
+    SharedString, Stateful, Text, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
@@ -80,7 +82,44 @@ pub fn icon(name: IconName, color: Hsla) -> Icon {
     Icon::new(name).size_4().flex_none().text_color(color)
 }
 
+/// Gives a button a description for VoiceOver.
+pub trait Described {
+    /// Sets the text that VoiceOver reads after the name.
+    fn accessibility_description(self, description: impl Into<SharedString>) -> Self;
+}
+
+impl Described for Button {
+    fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        // The button of the library has no such method. Its tooltip also sets the
+        // description, but that tooltip has one line.
+        struct Node<'a>(&'a mut Button);
+
+        impl InteractiveElement for Node<'_> {
+            fn interactivity(&mut self) -> &mut Interactivity {
+                self.0.interactivity()
+            }
+        }
+
+        impl StatefulInteractiveElement for Node<'_> {}
+
+        Node(&mut self).aria_description(description);
+        self
+    }
+}
+
+/// Creates a text that VoiceOver reads.
+///
+/// The place of the call identifies the text. Two texts from the same place need
+/// parents with different IDs.
+#[track_caller]
+pub fn readable(text: impl Into<SharedString>) -> Text {
+    Text::new(ElementId::CodeLocation(*Location::caller()), text.into())
+}
+
 /// Creates the text of a control. The buttons of the library have larger text.
+///
+/// VoiceOver reads only the name of the control, so the name must contain the
+/// text.
 pub fn control_text(text: impl Into<SharedString>) -> Div {
     div().text_size(BODY).child(text.into())
 }
@@ -108,32 +147,40 @@ pub fn icon_button(
 }
 
 /// Adds an explanation to a button. The tooltip of a button has one line, so a
-/// long explanation needs an element around the button.
+/// long explanation needs an element around the button. VoiceOver reads the
+/// explanation after the name of the button.
 pub fn explained(button: Button, text: impl Into<SharedString>) -> Stateful<Div> {
     let text = text.into();
     div()
         .id(text.clone())
         .flex_none()
-        .tooltip(tooltip(text))
-        .child(button)
+        .tooltip(tooltip(text.clone()))
+        .child(button.accessibility_description(text))
 }
 
 /// Creates the title of a section.
+#[track_caller]
 pub fn section_title(text: impl Into<SharedString>) -> Div {
     div()
         .min_w_0()
         .truncate()
         .text_size(TITLE)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(text.into())
+        .child(readable(text))
 }
 
 /// Creates a text that explains a control.
+#[track_caller]
 pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
+    caption(readable(text), cx)
+}
+
+/// Creates a small text for an element that has the text in its name.
+pub fn caption(text: impl IntoElement, cx: &App) -> Div {
     div()
         .text_size(CAPTION)
         .text_color(cx.theme().muted_foreground)
-        .child(text.into())
+        .child(text)
 }
 
 /// Returns the content for the `tooltip` method of an element. A long text has
@@ -141,7 +188,8 @@ pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text = text.into();
     move |window, cx| {
-        Tooltip::new(text.clone())
+        let text = text.clone();
+        Tooltip::element(move |_, _| readable(text.clone()))
             .max_w(TOOLTIP_WIDTH)
             .build(window, cx)
     }

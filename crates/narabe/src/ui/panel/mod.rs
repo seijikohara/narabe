@@ -21,7 +21,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, size,
+    px, size, text,
 };
 use narabe_core::{Display, DisplayKey};
 use narabe_macos::{BrightnessMethod, ItemPosition};
@@ -311,7 +311,7 @@ impl Panel {
                             .flex_none()
                             .text_right()
                             .font_features(crate::theme::tabular_digits())
-                            .children(percent),
+                            .children(percent.map(|percent| text!(percent))),
                     ),
             )
             .children(explanation.map(|text| {
@@ -441,7 +441,7 @@ impl Render for Panel {
             None => content.child(
                 div()
                     .p(PADDING)
-                    .child("No display is connected. Connect one to arrange it."),
+                    .child(text!("No display is connected. Connect one to arrange it.")),
             ),
             Some(display) => content
                 .child(self.arrangement(&display.key, window, cx))
