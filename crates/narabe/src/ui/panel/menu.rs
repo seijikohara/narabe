@@ -4,18 +4,15 @@ use std::rc::Rc;
 
 use gpui_kit::{
     App, Context, Pixels, SharedString, WeakEntity, Window, anchored,
-    component::{
-        ActiveTheme as _,
-        menu::{DropdownMenu as _, PopupMenuItem},
-    },
+    component::menu::{DropdownMenu as _, PopupMenuItem},
     deferred, div, point,
     prelude::*,
     px,
 };
 
 use crate::{
-    theme::{CAPTION, tabular_digits},
-    ui::components::button,
+    theme::tabular_digits,
+    ui::components::{button, caption},
 };
 
 use super::Panel;
@@ -145,24 +142,17 @@ fn entry(item: &MenuItem) -> PopupMenuItem {
     let Some(note) = item.note else {
         return PopupMenuItem::new(label);
     };
-    PopupMenuItem::element({
-        let label = label.clone();
-        move |_, cx| {
-            div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .whitespace_nowrap()
-                .child(label.clone())
-                .child(
-                    div()
-                        .text_size(CAPTION)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(note),
-                )
-        }
+    let name = format!("{label}, {note}");
+    PopupMenuItem::element(move |_, cx| {
+        div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .whitespace_nowrap()
+            .child(label.clone())
+            .child(caption(note, cx))
     })
-    .accessibility_label(label)
+    .accessibility_label(name)
 }

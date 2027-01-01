@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     App, Bounds, Context, Div, Hsla, KeyDownEvent, Pixels, Role, SharedString, TextAlign, TextRun,
-    Toggled, canvas, component::ActiveTheme as _, div, fill, point, prelude::*, px, size,
+    Toggled, canvas, component::ActiveTheme as _, div, fill, point, prelude::*, px, size, text,
     transparent_black,
 };
 use narabe_core::{DesktopSize, Display, SizeRange};
@@ -110,7 +110,8 @@ impl Panel {
         let hover = cx.theme().accent;
         let steps: Vec<_> = sizes
             .iter()
-            .map(|&step| {
+            .enumerate()
+            .map(|(index, &step)| {
                 let is_current = step == current;
                 let color = if is_current {
                     cx.theme().primary
@@ -127,9 +128,10 @@ impl Panel {
                     .min(MAXIMUM_LETTER);
                 let key = key.clone();
                 div()
-                    .id(("step", step.width as usize))
+                    // Two sizes can have the same width.
+                    .id(("step", index))
                     .role(Role::RadioButton)
-                    .aria_label(step.to_string())
+                    .aria_label(size_name(step))
                     .aria_toggled(Toggled::from(is_current))
                     .debug_selector(move || format!("step {}", step.width))
                     .relative()
@@ -261,10 +263,10 @@ impl Panel {
         };
         let height = |real: f64| format!("{:.1} mm", real * BODY_TEXT * CAPITAL_HEIGHT);
         let is_preview = shown != current;
-        let title = match (is_preview, shown.is_sharp()) {
-            (false, _) => "At its real size on this display".to_owned(),
-            (true, true) => shown.to_string(),
-            (true, false) => format!("{shown}, {}", LOW_RESOLUTION.to_lowercase()),
+        let title = if is_preview {
+            size_name(shown)
+        } else {
+            "At its real size on this display".to_owned()
         };
         let comparison = is_preview.then(|| note(format!("now {}", height(now)), cx));
         let capital = font_size * CAPITAL_HEIGHT as f32;
@@ -313,7 +315,7 @@ impl Panel {
                             .justify_center()
                             .items_end()
                             .font_features(tabular_digits())
-                            .child(height(real))
+                            .child(text!(height(real)))
                             .children(comparison),
                     ),
             )
@@ -369,6 +371,15 @@ impl Panel {
             .collect();
         let label = mode.refresh_rate.to_string();
         Some(MenuButton::new("rates", label, "Refresh rate", items, cx))
+    }
+}
+
+/// Returns the size, and whether its texts are less sharp.
+fn size_name(size: DesktopSize) -> String {
+    if size.is_sharp() {
+        size.to_string()
+    } else {
+        format!("{size}, {}", LOW_RESOLUTION.to_lowercase())
     }
 }
 

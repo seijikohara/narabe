@@ -14,7 +14,7 @@ use narabe_macos::NativeWindow;
 use crate::{
     desktop::Desktop,
     theme::{TITLE, tabular_digits},
-    ui::components::{floating, note},
+    ui::components::{caption, floating},
     windows,
 };
 
@@ -121,7 +121,10 @@ impl Render for Sign {
         div()
             .id("sign")
             .role(Role::Status)
-            .aria_label(format!("Display {}, {}", self.number, self.name))
+            .aria_label(format!(
+                "Display {}, {}, {}",
+                self.number, self.name, self.size
+            ))
             .size_full()
             .p(MARGIN)
             .child(
@@ -150,7 +153,7 @@ impl Render for Sign {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(self.name.clone()),
                     )
-                    .child(note(self.size.clone(), cx)),
+                    .child(caption(self.size.clone(), cx)),
             )
     }
 }

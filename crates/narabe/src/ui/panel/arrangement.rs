@@ -17,7 +17,7 @@ use gpui_kit::{
     },
     div, fill, point,
     prelude::*,
-    px, size,
+    px, size, text,
 };
 use narabe_core::{Display, DisplayKey, Layout, Side};
 
@@ -341,11 +341,16 @@ impl Panel {
                 let tile = self.tiles.get(key);
                 tile.is_some_and(|tile| tile.is_focused(window))
             });
-        (has_other_displays && has_focus).then_some(if self.draft.is_some() {
+        (has_other_displays && has_focus).then(|| self.keys())
+    }
+
+    /// Returns the explanation of the keys that work now.
+    const fn keys(&self) -> &'static str {
+        if self.draft.is_some() {
             DRAFT_HELP
         } else {
             MOVE_HELP
-        })
+        }
     }
 
     /// Creates the picture of a display.
@@ -394,7 +399,9 @@ impl Panel {
             .id(("display", number))
             .role(Role::RadioButton)
             .aria_label(name)
-            .when(has_other_displays, |this| this.aria_description(MOVE_HELP))
+            .when(has_other_displays, |this| {
+                this.aria_description(self.keys())
+            })
             .aria_toggled(Toggled::from(is_selected))
             .debug_selector(|| format!("display {number}"))
             .tab_index(0)
@@ -779,7 +786,7 @@ fn help_line(text: &'static str, cx: &App) -> impl IntoElement + use<> {
         .text_size(CAPTION)
         .line_height(px(14.))
         .text_color(cx.theme().muted_foreground)
-        .child(text)
+        .child(text!(text))
 }
 
 /// Draws the grid. Its lines go through the corner of the main display.
@@ -838,7 +845,7 @@ fn dimension_line(
                 .text_size(CAPTION)
                 .line_height(px(14.))
                 .text_color(cx.theme().muted_foreground)
-                .child(format!("{millimeters:.0} mm")),
+                .child(text!(format!("{millimeters:.0} mm"))),
         )
         .child(line())
         .child(tick())
