@@ -170,7 +170,7 @@ impl Panel {
             self.focus.focus(window, cx);
             cx.notify();
         } else {
-            cx.defer(close);
+            close(cx);
         }
     }
 
